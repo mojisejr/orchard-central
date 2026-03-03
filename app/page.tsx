@@ -24,8 +24,20 @@ export default async function Home({ searchParams }: HomeProps) {
   const requestedFormulaId = firstQueryValue(params.formulaId).trim();
   const requestedVolume = Number(firstQueryValue(params.volume) || "200");
 
-  const recipes = await listSprayingRecipes(search);
-  const recentLogs = await listRecentActivityLogs();
+  const recipeResult = await listSprayingRecipes(search);
+  const logResult = await listRecentActivityLogs();
+  const recipes = recipeResult.items;
+  const recentLogs = logResult.items;
+  const dbStatus = recipeResult.status === "ready" ? logResult.status : recipeResult.status;
+
+  const dbNotice =
+    dbStatus === "db_auth_failed"
+      ? "เชื่อมต่อฐานข้อมูลไม่ได้: รหัสผ่านใน DATABASE_URL ไม่ถูกต้อง (Postgres auth failed)"
+      : dbStatus === "missing_env"
+        ? "ยังไม่ได้ตั้งค่า DATABASE_URL จึงใช้งานโหมดอ่าน/เขียนฐานข้อมูลไม่ได้"
+        : dbStatus === "db_query_failed"
+          ? "ฐานข้อมูลตอบกลับผิดพลาด กรุณาตรวจสอบ DB endpoint/สิทธิ์/เครือข่าย"
+          : null;
 
   const selectedRecipe =
     recipes.find((recipe) => recipe.id === requestedFormulaId) ??
@@ -54,6 +66,11 @@ export default async function Home({ searchParams }: HomeProps) {
         <p className="mt-2 text-sm text-text-muted">
           Smart Form + Formula Registry + Live Log Table พร้อมต่อ backend เดียวกับ Oracle Ranger
         </p>
+        {dbNotice && (
+          <p className="mt-3 rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-sm text-status-danger">
+            {dbNotice}
+          </p>
+        )}
       </section>
 
       <section className="mt-4 grid grid-cols-2 gap-3" aria-label="Status signals">
@@ -137,7 +154,7 @@ export default async function Home({ searchParams }: HomeProps) {
               ))}
             </ul>
           ) : (
-            <p className="rounded-lg border p-3 text-text-subtle">ยังไม่มีสูตร active ในฐานข้อมูล (หรือยังไม่ได้ตั้งค่า DATABASE_URL)</p>
+            <p className="rounded-lg border p-3 text-text-subtle">ยังไม่มีสูตร active ในฐานข้อมูล</p>
           )}
         </div>
 
@@ -223,7 +240,7 @@ export default async function Home({ searchParams }: HomeProps) {
               {recentLogs.length === 0 ? (
                 <tr className="border-t">
                   <td colSpan={5} className="py-3 text-text-subtle">
-                    ยังไม่มีข้อมูล (หรือยังไม่ได้ตั้งค่า DATABASE_URL)
+                    ยังไม่มีข้อมูลล่าสุด
                   </td>
                 </tr>
               ) : (
