@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/src/db/client";
 import { activityLogs, recipeApplications, sprayingRecipes } from "@/src/db/schema";
 import { buildFormulaBasedMetadata, formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
+import { mapChemicalsToFormulaIngredients, type ParsedIngredientInput } from "@/src/domain/recipe";
 
 type DbReadStatus = "ready" | "missing_env" | "db_auth_failed" | "db_query_failed";
 
@@ -14,10 +15,25 @@ export type DbListResult<T> = {
   status: DbReadStatus;
 };
 
-type ParsedIngredientInput = {
+export type SprayingRecipeListItem = {
+  id: string;
   name: string;
-  amount: number;
-  unit: string;
+  description: string | null;
+  recipeType: string | null;
+  chemicals: unknown;
+  timesUsed: number;
+  isActive: boolean;
+  tags: string[] | null;
+  updatedAt: Date;
+};
+
+export type ActivityLogListItem = {
+  id: string;
+  activityType: string;
+  plotName: string;
+  details: unknown;
+  notes: string | null;
+  createdAt: Date;
 };
 
 function parseTags(raw: string) {
@@ -64,7 +80,7 @@ export async function listSprayingRecipes(search?: string) {
     return {
       items: [],
       status: "missing_env",
-    } as DbListResult<typeof sprayingRecipes.$inferSelect>;
+    } as DbListResult<SprayingRecipeListItem>;
   }
 
   try {
@@ -72,26 +88,45 @@ export async function listSprayingRecipes(search?: string) {
 
     if (!keyword) {
       const items = await db
-        .select()
+        .select({
+          id: sprayingRecipes.id,
+          name: sprayingRecipes.name,
+          description: sprayingRecipes.description,
+          recipeType: sprayingRecipes.recipeType,
+          chemicals: sprayingRecipes.chemicals,
+          timesUsed: sprayingRecipes.timesUsed,
+          isActive: sprayingRecipes.isActive,
+          tags: sprayingRecipes.tags,
+          updatedAt: sprayingRecipes.updatedAt,
+        })
         .from(sprayingRecipes)
-        .where(eq(sprayingRecipes.status, "active"))
+        .where(eq(sprayingRecipes.isActive, true))
         .orderBy(desc(sprayingRecipes.updatedAt))
         .limit(30);
 
       return {
         items,
         status: "ready",
-      } as DbListResult<typeof sprayingRecipes.$inferSelect>;
+      } as DbListResult<SprayingRecipeListItem>;
     }
 
     const items = await db
-      .select()
+      .select({
+        id: sprayingRecipes.id,
+        name: sprayingRecipes.name,
+        description: sprayingRecipes.description,
+        recipeType: sprayingRecipes.recipeType,
+        chemicals: sprayingRecipes.chemicals,
+        timesUsed: sprayingRecipes.timesUsed,
+        isActive: sprayingRecipes.isActive,
+        tags: sprayingRecipes.tags,
+        updatedAt: sprayingRecipes.updatedAt,
+      })
       .from(sprayingRecipes)
       .where(
         or(
           ilike(sprayingRecipes.name, `%${keyword}%`),
-          ilike(sprayingRecipes.objective, `%${keyword}%`),
-          ilike(sprayingRecipes.note, `%${keyword}%`),
+          ilike(sprayingRecipes.description, `%${keyword}%`),
         ),
       )
       .orderBy(desc(sprayingRecipes.updatedAt))
@@ -100,14 +135,14 @@ export async function listSprayingRecipes(search?: string) {
     return {
       items,
       status: "ready",
-    } as DbListResult<typeof sprayingRecipes.$inferSelect>;
+    } as DbListResult<SprayingRecipeListItem>;
   } catch (error) {
     console.error("listSprayingRecipes failed", error);
 
     return {
       items: [],
       status: mapDbErrorToStatus(error),
-    } as DbListResult<typeof sprayingRecipes.$inferSelect>;
+    } as DbListResult<SprayingRecipeListItem>;
   }
 }
 
@@ -118,22 +153,17 @@ export async function listRecentActivityLogs() {
     return {
       items: [],
       status: "missing_env",
-    } as DbListResult<{
-      id: string;
-      action: string;
-      status: string;
-      metadata: unknown;
-      createdAt: Date;
-    }>;
+    } as DbListResult<ActivityLogListItem>;
   }
 
   try {
     const items = await db
       .select({
         id: activityLogs.id,
-        action: activityLogs.action,
-        status: activityLogs.status,
-        metadata: activityLogs.metadata,
+        activityType: activityLogs.activityType,
+        plotName: activityLogs.plotName,
+        details: activityLogs.details,
+        notes: activityLogs.notes,
         createdAt: activityLogs.createdAt,
       })
       .from(activityLogs)
@@ -143,26 +173,14 @@ export async function listRecentActivityLogs() {
     return {
       items,
       status: "ready",
-    } as DbListResult<{
-      id: string;
-      action: string;
-      status: string;
-      metadata: unknown;
-      createdAt: Date;
-    }>;
+    } as DbListResult<ActivityLogListItem>;
   } catch (error) {
     console.error("listRecentActivityLogs failed", error);
 
     return {
       items: [],
       status: mapDbErrorToStatus(error),
-    } as DbListResult<{
-      id: string;
-      action: string;
-      status: string;
-      metadata: unknown;
-      createdAt: Date;
-    }>;
+    } as DbListResult<ActivityLogListItem>;
   }
 }
 
@@ -186,11 +204,13 @@ export async function createSprayingRecipeAction(formData: FormData) {
   try {
     await db.insert(sprayingRecipes).values({
       name,
-      objective: objective || null,
+      description: objective || null,
+      recipeType: "mixed",
+      chemicals: ingredients,
+      ppeRequired: ["mask"],
       tags,
-      ingredients,
-      baseVolumeLiters: 200,
-      note: note || null,
+      isActive: true,
+      safetyNotes: note || null,
     });
 
     revalidatePath("/");
@@ -218,22 +238,32 @@ export async function createFormulaActivityLogAction(formData: FormData) {
 
   try {
     const selectedFormula = await db
-      .select()
+      .select({
+        id: sprayingRecipes.id,
+        name: sprayingRecipes.name,
+        chemicals: sprayingRecipes.chemicals,
+      })
       .from(sprayingRecipes)
       .where(eq(sprayingRecipes.id, formulaId))
       .limit(1);
 
     const recipe = selectedFormula[0];
 
-    if (!recipe || recipe.status !== "active") {
+    if (!recipe) {
+      return;
+    }
+
+    const ingredients = mapChemicalsToFormulaIngredients(recipe.chemicals);
+
+    if (ingredients.length === 0) {
       return;
     }
 
     const formula = formulaSchema.parse({
       id: recipe.id,
       name: recipe.name,
-      baseVolumeLiters: recipe.baseVolumeLiters,
-      ingredients: recipe.ingredients,
+      baseVolumeLiters: 200,
+      ingredients,
     });
 
     const scaledIngredients = scaleFormulaByVolume(formula, actualVolumeLiters);
@@ -249,14 +279,18 @@ export async function createFormulaActivityLogAction(formData: FormData) {
     const insertedLogs = await db
       .insert(activityLogs)
       .values({
-        action: metadata.action,
-        context: metadata.context,
-        note: metadata.note,
-        metadata: {
-          ...metadata,
+        activityType: metadata.action,
+        plotName: plotSlug,
+        details: {
+          formula_id: metadata.formula_id,
+          base_volume: metadata.details.base_volume,
+          actual_usage: metadata.details.actual_usage,
+          context: metadata.context,
           formula_name: formula.name,
           scaled_ingredients: scaledIngredients,
         },
+        notes: metadata.note,
+        nextAction: {},
       })
       .returning({ id: activityLogs.id });
 
@@ -267,16 +301,12 @@ export async function createFormulaActivityLogAction(formData: FormData) {
     }
 
     await db.insert(recipeApplications).values({
-      recipeType: "spray",
+      recipeType: "spraying",
       recipeId: formulaId,
-      activityLogId: insertedLog.id,
-      plotSlug,
-      baseVolumeLiters: formula.baseVolumeLiters,
-      actualVolumeLiters,
-      resultNote: note || null,
-      metadata: {
-        formula_name: formula.name,
-      },
+      plotName: plotSlug,
+      amountUsed: `${actualVolumeLiters}L`,
+      notes: note || null,
+      appliedAt: new Date(),
     });
 
     revalidatePath("/");

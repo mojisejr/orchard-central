@@ -5,6 +5,7 @@ import {
   listSprayingRecipes,
 } from "@/app/actions";
 import { formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
+import { mapChemicalsToFormulaIngredients } from "@/src/domain/recipe";
 
 type HomeProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -45,12 +46,20 @@ export default async function Home({ searchParams }: HomeProps) {
     null;
 
   const selectedFormula = selectedRecipe
-    ? formulaSchema.parse({
-        id: selectedRecipe.id,
-        name: selectedRecipe.name,
-        baseVolumeLiters: selectedRecipe.baseVolumeLiters,
-        ingredients: selectedRecipe.ingredients,
-      })
+    ? (() => {
+        const ingredients = mapChemicalsToFormulaIngredients(selectedRecipe.chemicals);
+
+        if (ingredients.length === 0) {
+          return null;
+        }
+
+        return formulaSchema.parse({
+          id: selectedRecipe.id,
+          name: selectedRecipe.name,
+          baseVolumeLiters: 200,
+          ingredients,
+        });
+      })()
     : null;
 
   const previewVolume = Number.isFinite(requestedVolume) && requestedVolume > 0 ? requestedVolume : 200;
@@ -165,7 +174,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 <tr className="text-left text-text-subtle">
                   <th className="pb-2">Name</th>
                   <th className="pb-2">Objective</th>
-                  <th className="pb-2">Version</th>
+                  <th className="pb-2">Type</th>
                   <th className="pb-2">Used</th>
                   <th className="pb-2">Updated</th>
                 </tr>
@@ -174,8 +183,8 @@ export default async function Home({ searchParams }: HomeProps) {
                 {recipes.map((recipe) => (
                   <tr key={recipe.id} className="border-t">
                     <td className="py-2">{recipe.name}</td>
-                    <td className="py-2">{recipe.objective ?? "-"}</td>
-                    <td className="py-2 numeric">v{recipe.version}</td>
+                    <td className="py-2">{recipe.description ?? "-"}</td>
+                    <td className="py-2">{recipe.recipeType ?? "-"}</td>
                     <td className="py-2 numeric">{recipe.timesUsed}</td>
                     <td className="py-2 numeric">{recipe.updatedAt?.toLocaleString("th-TH") ?? "-"}</td>
                   </tr>
@@ -201,7 +210,7 @@ export default async function Home({ searchParams }: HomeProps) {
             ) : (
               recipes.map((recipe) => (
                 <option key={recipe.id} value={recipe.id}>
-                  {recipe.name} (v{recipe.version})
+                  {recipe.name} ({recipe.recipeType ?? "mixed"})
                 </option>
               ))
             )}
@@ -245,17 +254,17 @@ export default async function Home({ searchParams }: HomeProps) {
                 </tr>
               ) : (
                 recentLogs.map((log) => {
-                  const metadata = (log.metadata ?? {}) as {
+                  const details = (log.details ?? {}) as {
                     formula_name?: string;
-                    details?: { plot_slug?: string };
+                    plot_slug?: string;
                   };
 
                   return (
                     <tr key={log.id} className="border-t">
-                      <td className="py-2 uppercase">{log.action}</td>
-                      <td className="py-2">{metadata.formula_name ?? "-"}</td>
-                      <td className="py-2">{metadata.details?.plot_slug ?? "-"}</td>
-                      <td className="py-2">{log.status}</td>
+                      <td className="py-2 uppercase">{log.activityType}</td>
+                      <td className="py-2">{details.formula_name ?? "-"}</td>
+                      <td className="py-2">{log.plotName}</td>
+                      <td className="py-2">active</td>
                       <td className="py-2 numeric">{log.createdAt?.toLocaleString("th-TH") ?? "-"}</td>
                     </tr>
                   );
