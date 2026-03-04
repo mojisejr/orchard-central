@@ -267,14 +267,13 @@ export async function createActivityLogAction(formData: FormData) {
   const treeId = String(formData.get("treeId") ?? "").trim();
   const mode = String(formData.get("mode") ?? "recipe").trim();
   const formulaId = String(formData.get("formulaId") ?? "").trim();
-  const actualVolumeLiters =
+  const rawAmount =
     parsePositiveNumber(formData.get("actualVolumeLiters")) ??
-    parsePositiveNumber(formData.get("volumeLiters")) ??
-    200;
+    parsePositiveNumber(formData.get("volumeLiters"));
   const method = String(formData.get("method") ?? "").trim();
   const fertilizerType = String(formData.get("fertilizerType") ?? "").trim();
   const durationMinutes = parsePositiveNumber(formData.get("durationMinutes"));
-  const branchesRemoved = parsePositiveNumber(formData.get("branchesRemoved"));
+  const wateringSource = String(formData.get("wateringSource") ?? "irrigation").trim() === "rain" ? "rain" : "irrigation";
   const manualChemicals = parseIngredients(String(formData.get("manualChemicals") ?? ""));
   const note = String(formData.get("note") ?? "").trim();
 
@@ -286,6 +285,8 @@ export async function createActivityLogAction(formData: FormData) {
 
   try {
     let details: Record<string, unknown> = {};
+    const sprayingVolumeLiters = rawAmount ?? 200;
+    const fertilizerAmountKg = rawAmount ?? 200;
 
     if (activityType === "spraying" && mode !== "manual" && formulaId) {
       const selectedFormula = await db
@@ -314,20 +315,20 @@ export async function createActivityLogAction(formData: FormData) {
 
       const scaledIngredients =
         ingredients.length > 0
-          ? scaleFormulaByVolume(formula, actualVolumeLiters)
+          ? scaleFormulaByVolume(formula, sprayingVolumeLiters)
           : [{ name: recipe.name, amount: 1, unit: "set" }];
       const metadata = buildFormulaBasedMetadata({
         action: "spray",
         plotSlug: plotName,
         formulaId,
-        actualVolumeLiters,
+        actualVolumeLiters: sprayingVolumeLiters,
         baseVolumeLiters: formula.baseVolumeLiters,
         note: note || undefined,
       });
 
       details = {
         method: "spray",
-        volume: `${actualVolumeLiters}L`,
+        volume: `${sprayingVolumeLiters}L`,
         chemicals: scaledIngredients,
         formula_id: metadata.formula_id,
         formula_name: formula.name,
@@ -340,7 +341,7 @@ export async function createActivityLogAction(formData: FormData) {
         recipeType: "spraying",
         recipeId: formulaId,
         plotName,
-        amountUsed: `${actualVolumeLiters}L`,
+        amountUsed: `${sprayingVolumeLiters}L`,
         notes: note || null,
         appliedAt: new Date(),
       });
@@ -348,7 +349,7 @@ export async function createActivityLogAction(formData: FormData) {
       if (activityType === "spraying") {
         details = {
           method: method || "spray",
-          volume: `${actualVolumeLiters}L`,
+          volume: `${sprayingVolumeLiters}L`,
           chemicals: manualChemicals,
           context: "manual",
         };
@@ -356,17 +357,18 @@ export async function createActivityLogAction(formData: FormData) {
 
       if (activityType === "fertilizing") {
         details = {
-          method: method || "foliar",
+          method: method || "soil",
           fertilizer_type: fertilizerType || null,
-          volume: `${actualVolumeLiters}L`,
+          amount_kg: fertilizerAmountKg,
+          unit: "kg",
           context: "manual",
         };
       }
 
       if (activityType === "watering") {
         details = {
-          method: method || "water",
-          volume: `${actualVolumeLiters}L`,
+          method: wateringSource,
+          watering_source: wateringSource,
           duration_minutes: durationMinutes,
           context: "manual",
         };
@@ -382,7 +384,6 @@ export async function createActivityLogAction(formData: FormData) {
       if (activityType === "pruning") {
         details = {
           method: method || "prune",
-          branches_removed: branchesRemoved,
           context: "manual",
         };
       }
