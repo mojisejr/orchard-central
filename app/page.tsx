@@ -1,9 +1,11 @@
 import {
   createActivityLogAction,
   createSprayingRecipeAction,
+  type ActivityLogListItem,
   listRecentActivityLogs,
   listSprayingRecipes,
 } from "@/app/actions";
+import { ActivityLoggerForm } from "@/src/components/activity-logger-form";
 import { formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
 import { mapChemicalsToFormulaIngredients } from "@/src/domain/recipe";
 
@@ -19,6 +21,36 @@ function firstQueryValue(value: string | string[] | undefined) {
   return value ?? "";
 }
 
+function deriveDefaultVolume(recentLogs: ActivityLogListItem[]) {
+  const fallback = 200;
+
+  for (const log of recentLogs) {
+    if (!log?.details || typeof log.details !== "object") {
+      continue;
+    }
+
+    const details = log.details as {
+      actual_usage?: unknown;
+      volume?: unknown;
+    };
+
+    if (typeof details.actual_usage === "number" && Number.isFinite(details.actual_usage) && details.actual_usage > 0) {
+      return details.actual_usage;
+    }
+
+    if (typeof details.volume === "string") {
+      const matched = details.volume.match(/[0-9]+(?:\.[0-9]+)?/);
+      const parsed = matched ? Number(matched[0]) : Number.NaN;
+
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return parsed;
+      }
+    }
+  }
+
+  return fallback;
+}
+
 export default async function Home({ searchParams }: HomeProps) {
   const params = searchParams ? await searchParams : {};
   const search = firstQueryValue(params.q).trim();
@@ -29,6 +61,7 @@ export default async function Home({ searchParams }: HomeProps) {
   const logResult = await listRecentActivityLogs();
   const recipes = recipeResult.items;
   const recentLogs = logResult.items;
+  const defaultVolume = deriveDefaultVolume(recentLogs);
   const dbStatus = recipeResult.status === "ready" ? logResult.status : recipeResult.status;
 
   const dbNotice =
@@ -197,42 +230,15 @@ export default async function Home({ searchParams }: HomeProps) {
 
       <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4">
         <p className="text-sm font-medium">Smart Activity Logger (MVP)</p>
-        <form action={createActivityLogAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <select name="activityType" defaultValue="spraying" className="rounded-lg border bg-surface px-3 py-2 text-sm" aria-label="action">
-            <option value="spraying">spraying</option>
-            <option value="fertilizing">fertilizing</option>
-            <option value="watering">watering</option>
-            <option value="monitoring">monitoring</option>
-            <option value="pruning">pruning</option>
-            <option value="other">other</option>
-          </select>
-          <input name="plotName" required className="rounded-lg border bg-surface px-3 py-2 text-sm" defaultValue="suan_ban" aria-label="plot" />
-          <select name="formulaId" className="rounded-lg border bg-surface px-3 py-2 text-sm sm:col-span-2" aria-label="formula">
-            {recipes.length === 0 ? (
-              <option value="">ยังไม่มีสูตร</option>
-            ) : (
-              recipes.map((recipe) => (
-                <option key={recipe.id} value={recipe.id}>
-                  {recipe.name} ({recipe.recipeType ?? "mixed"})
-                </option>
-              ))
-            )}
-          </select>
-          <input
-            name="actualVolumeLiters"
-            required
-            type="number"
-            min={1}
-            step={1}
-            className="rounded-lg border bg-surface px-3 py-2 text-sm"
-            defaultValue={400}
-            aria-label="volume"
-          />
-          <input name="note" className="rounded-lg border bg-surface px-3 py-2 text-sm" placeholder="หมายเหตุงานรอบนี้" />
-          <button type="submit" className="mt-1 w-full rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground sm:col-span-2">
-            บันทึกกิจกรรม
-          </button>
-        </form>
+        <ActivityLoggerForm
+          action={createActivityLogAction}
+          defaultVolume={defaultVolume}
+          recipes={recipes.map((recipe) => ({
+            id: recipe.id,
+            name: recipe.name,
+            recipeType: recipe.recipeType,
+          }))}
+        />
       </section>
 
       <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4">
