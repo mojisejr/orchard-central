@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getDb } from "@/src/db/client";
 import { activityLogs, recipeApplications, sprayingRecipes } from "@/src/db/schema";
 import { buildFormulaBasedMetadata, formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
+import { buildNextActionPayload } from "@/src/domain/next-action";
 import { mapChemicalsToFormulaIngredients, type ParsedIngredientInput } from "@/src/domain/recipe";
 
 type DbReadStatus = "ready" | "missing_env" | "db_auth_failed" | "db_query_failed";
@@ -276,6 +277,11 @@ export async function createActivityLogAction(formData: FormData) {
   const wateringSource = String(formData.get("wateringSource") ?? "irrigation").trim() === "rain" ? "rain" : "irrigation";
   const manualChemicals = parseIngredients(String(formData.get("manualChemicals") ?? ""));
   const note = String(formData.get("note") ?? "").trim();
+  const nextActionType = String(formData.get("nextActionType") ?? "none").trim();
+  const targetDays = parsePositiveNumber(formData.get("targetDays"));
+  const warningDays = parsePositiveNumber(formData.get("warningDays"));
+  const customDate = String(formData.get("customDate") ?? "").trim();
+  const nextActionMessage = String(formData.get("nextActionMessage") ?? "").trim();
 
   if (!parsedActivityType.success || !plotName) {
     return;
@@ -287,6 +293,16 @@ export async function createActivityLogAction(formData: FormData) {
     let details: Record<string, unknown> = {};
     const sprayingVolumeLiters = rawAmount ?? 200;
     const fertilizerAmountKg = rawAmount ?? 200;
+    const nextAction = buildNextActionPayload(
+      {
+        type: nextActionType,
+        targetDays,
+        warningDays,
+        customDate,
+        message: nextActionMessage || note || "ติดตามผลกิจกรรมสวน",
+      },
+      new Date(),
+    );
 
     if (activityType === "spraying" && mode !== "manual" && formulaId) {
       const selectedFormula = await db
@@ -404,7 +420,7 @@ export async function createActivityLogAction(formData: FormData) {
         treeId: treeId || null,
         details,
         notes: note || null,
-        nextAction: {},
+        nextAction,
       })
       .returning({ id: activityLogs.id });
 
