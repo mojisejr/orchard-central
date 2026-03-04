@@ -1,6 +1,6 @@
 "use server";
 
-import { desc, eq, ilike, or } from "drizzle-orm";
+import { and, desc, eq, ilike, lte, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -8,6 +8,7 @@ import { getDb } from "@/src/db/client";
 import { activityLogs, recipeApplications, sprayingRecipes } from "@/src/db/schema";
 import { buildFormulaBasedMetadata, formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
 import { buildNextActionPayload } from "@/src/domain/next-action";
+import { markNextActionDone, parsePendingNextActionPayload, snoozeNextAction } from "@/src/domain/pending-next-action";
 import { mapChemicalsToFormulaIngredients, type ParsedIngredientInput } from "@/src/domain/recipe";
 
 type DbReadStatus = "ready" | "missing_env" | "db_auth_failed" | "db_query_failed";
@@ -36,6 +37,15 @@ export type ActivityLogListItem = {
   treeId: string | null;
   details: unknown;
   notes: string | null;
+  createdAt: Date;
+};
+
+export type PendingNextActionListItem = {
+  id: string;
+  activityType: string;
+  plotName: string;
+  notes: string | null;
+  nextAction: unknown;
   createdAt: Date;
 };
 
@@ -89,6 +99,14 @@ function parseIngredients(raw: string): ParsedIngredientInput[] {
       };
     })
     .filter((item) => item.name && item.unit && Number.isFinite(item.amount) && item.amount > 0);
+}
+
+function formatDateYmd(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
 function mapDbErrorToStatus(error: unknown): DbReadStatus {
@@ -213,6 +231,153 @@ export async function listRecentActivityLogs() {
       items: [],
       status: mapDbErrorToStatus(error),
     } as DbListResult<ActivityLogListItem>;
+  }
+}
+
+export async function listPendingNextActions() {
+  const db = getDb();
+
+  if (!db) {
+    return {
+      items: [],
+      status: "missing_env",
+    } as DbListResult<PendingNextActionListItem>;
+  }
+
+  try {
+    const todayYmd = formatDateYmd(new Date());
+    const items = await db
+      .select({
+        id: activityLogs.id,
+        activityType: activityLogs.activityType,
+        plotName: activityLogs.plotName,
+        notes: activityLogs.notes,
+        nextAction: activityLogs.nextAction,
+        createdAt: activityLogs.createdAt,
+      })
+      .from(activityLogs)
+      .where(
+        and(
+          eq(sql<string>`${activityLogs.nextAction} ->> 'status'`, "pending"),
+          lte(sql<string>`${activityLogs.nextAction} ->> 'trigger_date'`, todayYmd),
+        ),
+      )
+      .orderBy(desc(activityLogs.createdAt))
+      .limit(20);
+
+    return {
+      items,
+      status: "ready",
+    } as DbListResult<PendingNextActionListItem>;
+  } catch (error) {
+    console.error("listPendingNextActions failed", error);
+
+    return {
+      items: [],
+      status: mapDbErrorToStatus(error),
+    } as DbListResult<PendingNextActionListItem>;
+  }
+}
+
+export async function markPendingNextActionDoneAction(formData: FormData) {
+  const db = getDb();
+
+  if (!db) {
+    return;
+  }
+
+  const logId = String(formData.get("logId") ?? "").trim();
+
+  if (!logId) {
+    return;
+  }
+
+  try {
+    const rows = await db
+      .select({
+        id: activityLogs.id,
+        nextAction: activityLogs.nextAction,
+      })
+      .from(activityLogs)
+      .where(eq(activityLogs.id, logId))
+      .limit(1);
+
+    const row = rows[0];
+
+    if (!row) {
+      return;
+    }
+
+    const nextAction = markNextActionDone(row.nextAction);
+    const parsed = parsePendingNextActionPayload(nextAction);
+
+    if (!parsed) {
+      return;
+    }
+
+    await db
+      .update(activityLogs)
+      .set({
+        nextAction,
+        updatedAt: new Date(),
+      })
+      .where(eq(activityLogs.id, logId));
+
+    revalidatePath("/");
+  } catch (error) {
+    console.error("markPendingNextActionDoneAction failed", error);
+  }
+}
+
+export async function snoozePendingNextActionAction(formData: FormData) {
+  const db = getDb();
+
+  if (!db) {
+    return;
+  }
+
+  const logId = String(formData.get("logId") ?? "").trim();
+  const daysRaw = Number(formData.get("days") ?? 1);
+  const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.floor(daysRaw) : 1;
+
+  if (!logId) {
+    return;
+  }
+
+  try {
+    const rows = await db
+      .select({
+        id: activityLogs.id,
+        nextAction: activityLogs.nextAction,
+      })
+      .from(activityLogs)
+      .where(eq(activityLogs.id, logId))
+      .limit(1);
+
+    const row = rows[0];
+
+    if (!row) {
+      return;
+    }
+
+    const nextAction = snoozeNextAction(row.nextAction, days);
+    const parsed = parsePendingNextActionPayload(nextAction);
+
+    if (!parsed) {
+      return;
+    }
+
+    await db
+      .update(activityLogs)
+      .set({
+        nextAction,
+        updatedAt: new Date(),
+      })
+      .where(eq(activityLogs.id, logId));
+
+    revalidatePath("/");
+  } catch (error) {
+    console.error("snoozePendingNextActionAction failed", error);
   }
 }
 

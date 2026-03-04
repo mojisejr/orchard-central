@@ -2,11 +2,15 @@ import {
   createActivityLogAction,
   createSprayingRecipeAction,
   type ActivityLogListItem,
+  listPendingNextActions,
   listRecentActivityLogs,
   listSprayingRecipes,
+  markPendingNextActionDoneAction,
+  snoozePendingNextActionAction,
 } from "@/app/actions";
 import { ActivityLoggerForm } from "@/src/components/activity-logger-form";
 import { formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
+import { parsePendingNextActionPayload } from "@/src/domain/pending-next-action";
 import { mapChemicalsToFormulaIngredients } from "@/src/domain/recipe";
 
 type HomeProps = {
@@ -59,10 +63,14 @@ export default async function Home({ searchParams }: HomeProps) {
 
   const recipeResult = await listSprayingRecipes(search);
   const logResult = await listRecentActivityLogs();
+  const pendingResult = await listPendingNextActions();
   const recipes = recipeResult.items;
   const recentLogs = logResult.items;
+  const pendingActions = pendingResult.items;
   const defaultVolume = deriveDefaultVolume(recentLogs);
-  const dbStatus = recipeResult.status === "ready" ? logResult.status : recipeResult.status;
+  const dbStatus = [recipeResult.status, logResult.status, pendingResult.status].includes("ready")
+    ? [recipeResult.status, logResult.status, pendingResult.status].find((status) => status !== "ready") ?? "ready"
+    : recipeResult.status;
 
   const dbNotice =
     dbStatus === "db_auth_failed"
@@ -115,23 +123,55 @@ export default async function Home({ searchParams }: HomeProps) {
         )}
       </section>
 
-      <section className="mt-4 grid grid-cols-2 gap-3" aria-label="Status signals">
-        <div className="rounded-[var(--radius-lg)] border bg-surface p-3">
-          <p className="text-xs text-text-subtle">Spray Window</p>
-          <p className="mt-1 text-status-success">🟢 Go</p>
+      <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4" aria-label="Next action alerts">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-medium">Next Action Alerts</p>
+          <span className="rounded-full border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-xs text-status-warning">
+            {pendingActions.length} pending
+          </span>
         </div>
-        <div className="rounded-[var(--radius-lg)] border bg-surface p-3">
-          <p className="text-xs text-text-subtle">Rain Alert</p>
-          <p className="mt-1 text-status-warning">🟠 Caution</p>
-        </div>
-        <div className="rounded-[var(--radius-lg)] border bg-surface p-3">
-          <p className="text-xs text-text-subtle">Void Status</p>
-          <p className="mt-1 text-status-danger">🔴 Stop</p>
-        </div>
-        <div className="rounded-[var(--radius-lg)] border bg-surface p-3">
-          <p className="text-xs text-text-subtle">Irrigation</p>
-          <p className="mt-1 text-status-info">🔵 Water</p>
-        </div>
+
+        {pendingActions.length === 0 ? (
+          <p className="mt-3 rounded-lg border border-status-success/30 bg-status-success/10 px-3 py-2 text-sm text-status-success">
+            วันนี้ไม่มีงานติดตามที่ถึงเวลา 🎉
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {pendingActions.map((log) => {
+              const nextAction = parsePendingNextActionPayload(log.nextAction);
+
+              if (!nextAction) {
+                return null;
+              }
+
+              return (
+                <li key={log.id} className="rounded-lg border bg-surface p-3">
+                  <p className="text-sm font-medium">{nextAction.message}</p>
+                  <p className="mt-1 text-xs text-text-subtle">
+                    แปลง: {log.plotName} • ประเภท: {nextAction.type} • แจ้งเตือน: {nextAction.trigger_date}
+                    {nextAction.due_date ? ` • กำหนด: ${nextAction.due_date}` : ""}
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <form action={markPendingNextActionDoneAction}>
+                      <input type="hidden" name="logId" value={log.id} />
+                      <button type="submit" className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+                        Mark Done
+                      </button>
+                    </form>
+
+                    <form action={snoozePendingNextActionAction}>
+                      <input type="hidden" name="logId" value={log.id} />
+                      <input type="hidden" name="days" value="1" />
+                      <button type="submit" className="rounded-lg border px-3 py-1.5 text-xs font-medium text-text-muted">
+                        Snooze +1 วัน
+                      </button>
+                    </form>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4">
