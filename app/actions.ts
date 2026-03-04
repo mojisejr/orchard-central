@@ -2,6 +2,7 @@
 
 import { desc, eq, ilike, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { getDb } from "@/src/db/client";
 import { activityLogs, recipeApplications, sprayingRecipes } from "@/src/db/schema";
@@ -31,10 +32,39 @@ export type ActivityLogListItem = {
   id: string;
   activityType: string;
   plotName: string;
+  treeId: string | null;
   details: unknown;
   notes: string | null;
   createdAt: Date;
 };
+
+const activityTypeSchema = z.enum(["spraying", "fertilizing", "watering", "monitoring", "pruning", "other"]);
+
+function normalizeLegacyAction(raw: string) {
+  if (raw === "spray") {
+    return "spraying";
+  }
+
+  if (raw === "fertilize") {
+    return "fertilizing";
+  }
+
+  if (raw === "water") {
+    return "watering";
+  }
+
+  return raw;
+}
+
+function parsePositiveNumber(raw: FormDataEntryValue | null) {
+  const value = Number(raw ?? "");
+
+  if (!Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+
+  return value;
+}
 
 function parseTags(raw: string) {
   return raw
@@ -162,6 +192,7 @@ export async function listRecentActivityLogs() {
         id: activityLogs.id,
         activityType: activityLogs.activityType,
         plotName: activityLogs.plotName,
+        treeId: activityLogs.treeId,
         details: activityLogs.details,
         notes: activityLogs.notes,
         createdAt: activityLogs.createdAt,
@@ -220,76 +251,158 @@ export async function createSprayingRecipeAction(formData: FormData) {
 }
 
 export async function createFormulaActivityLogAction(formData: FormData) {
+  return createActivityLogAction(formData);
+}
+
+export async function createActivityLogAction(formData: FormData) {
   const db = getDb();
 
   if (!db) {
     return;
   }
 
-  const action = String(formData.get("action") ?? "spray");
-  const plotSlug = String(formData.get("plotSlug") ?? "").trim();
+  const requestedType = normalizeLegacyAction(String(formData.get("activityType") ?? formData.get("action") ?? ""));
+  const parsedActivityType = activityTypeSchema.safeParse(requestedType);
+  const plotName = String(formData.get("plotName") ?? formData.get("plotSlug") ?? "").trim();
+  const treeId = String(formData.get("treeId") ?? "").trim();
+  const mode = String(formData.get("mode") ?? "recipe").trim();
   const formulaId = String(formData.get("formulaId") ?? "").trim();
-  const actualVolumeLiters = Number(formData.get("actualVolumeLiters") ?? "0");
+  const actualVolumeLiters =
+    parsePositiveNumber(formData.get("actualVolumeLiters")) ??
+    parsePositiveNumber(formData.get("volumeLiters")) ??
+    200;
+  const method = String(formData.get("method") ?? "").trim();
+  const fertilizerType = String(formData.get("fertilizerType") ?? "").trim();
+  const durationMinutes = parsePositiveNumber(formData.get("durationMinutes"));
+  const branchesRemoved = parsePositiveNumber(formData.get("branchesRemoved"));
+  const manualChemicals = parseIngredients(String(formData.get("manualChemicals") ?? ""));
   const note = String(formData.get("note") ?? "").trim();
 
-  if (!formulaId || !plotSlug || !Number.isFinite(actualVolumeLiters) || actualVolumeLiters <= 0) {
+  if (!parsedActivityType.success || !plotName) {
     return;
   }
 
+  const activityType = parsedActivityType.data;
+
   try {
-    const selectedFormula = await db
-      .select({
-        id: sprayingRecipes.id,
-        name: sprayingRecipes.name,
-        chemicals: sprayingRecipes.chemicals,
-      })
-      .from(sprayingRecipes)
-      .where(eq(sprayingRecipes.id, formulaId))
-      .limit(1);
+    let details: Record<string, unknown> = {};
 
-    const recipe = selectedFormula[0];
+    if (activityType === "spraying" && mode !== "manual" && formulaId) {
+      const selectedFormula = await db
+        .select({
+          id: sprayingRecipes.id,
+          name: sprayingRecipes.name,
+          chemicals: sprayingRecipes.chemicals,
+        })
+        .from(sprayingRecipes)
+        .where(eq(sprayingRecipes.id, formulaId))
+        .limit(1);
 
-    if (!recipe) {
-      return;
+      const recipe = selectedFormula[0];
+
+      if (!recipe) {
+        return;
+      }
+
+      const ingredients = mapChemicalsToFormulaIngredients(recipe.chemicals);
+      const formula = formulaSchema.parse({
+        id: recipe.id,
+        name: recipe.name,
+        baseVolumeLiters: 200,
+        ingredients: ingredients.length > 0 ? ingredients : [{ name: recipe.name, amount: 1, unit: "set" }],
+      });
+
+      const scaledIngredients =
+        ingredients.length > 0
+          ? scaleFormulaByVolume(formula, actualVolumeLiters)
+          : [{ name: recipe.name, amount: 1, unit: "set" }];
+      const metadata = buildFormulaBasedMetadata({
+        action: "spray",
+        plotSlug: plotName,
+        formulaId,
+        actualVolumeLiters,
+        baseVolumeLiters: formula.baseVolumeLiters,
+        note: note || undefined,
+      });
+
+      details = {
+        method: "spray",
+        volume: `${actualVolumeLiters}L`,
+        chemicals: scaledIngredients,
+        formula_id: metadata.formula_id,
+        formula_name: formula.name,
+        base_volume: metadata.details.base_volume,
+        actual_usage: metadata.details.actual_usage,
+        context: metadata.context,
+      };
+
+      await db.insert(recipeApplications).values({
+        recipeType: "spraying",
+        recipeId: formulaId,
+        plotName,
+        amountUsed: `${actualVolumeLiters}L`,
+        notes: note || null,
+        appliedAt: new Date(),
+      });
+    } else {
+      if (activityType === "spraying") {
+        details = {
+          method: method || "spray",
+          volume: `${actualVolumeLiters}L`,
+          chemicals: manualChemicals,
+          context: "manual",
+        };
+      }
+
+      if (activityType === "fertilizing") {
+        details = {
+          method: method || "foliar",
+          fertilizer_type: fertilizerType || null,
+          volume: `${actualVolumeLiters}L`,
+          context: "manual",
+        };
+      }
+
+      if (activityType === "watering") {
+        details = {
+          method: method || "water",
+          volume: `${actualVolumeLiters}L`,
+          duration_minutes: durationMinutes,
+          context: "manual",
+        };
+      }
+
+      if (activityType === "monitoring") {
+        details = {
+          method: method || "observe",
+          context: "manual",
+        };
+      }
+
+      if (activityType === "pruning") {
+        details = {
+          method: method || "prune",
+          branches_removed: branchesRemoved,
+          context: "manual",
+        };
+      }
+
+      if (activityType === "other") {
+        details = {
+          method: method || "other",
+          context: "manual",
+        };
+      }
     }
-
-    const ingredients = mapChemicalsToFormulaIngredients(recipe.chemicals);
-
-    if (ingredients.length === 0) {
-      return;
-    }
-
-    const formula = formulaSchema.parse({
-      id: recipe.id,
-      name: recipe.name,
-      baseVolumeLiters: 200,
-      ingredients,
-    });
-
-    const scaledIngredients = scaleFormulaByVolume(formula, actualVolumeLiters);
-    const metadata = buildFormulaBasedMetadata({
-      action: action === "fertilize" ? "fertilize" : action === "water" ? "water" : "spray",
-      plotSlug,
-      formulaId,
-      actualVolumeLiters,
-      baseVolumeLiters: formula.baseVolumeLiters,
-      note: note || undefined,
-    });
 
     const insertedLogs = await db
       .insert(activityLogs)
       .values({
-        activityType: metadata.action,
-        plotName: plotSlug,
-        details: {
-          formula_id: metadata.formula_id,
-          base_volume: metadata.details.base_volume,
-          actual_usage: metadata.details.actual_usage,
-          context: metadata.context,
-          formula_name: formula.name,
-          scaled_ingredients: scaledIngredients,
-        },
-        notes: metadata.note,
+        activityType,
+        plotName,
+        treeId: treeId || null,
+        details,
+        notes: note || null,
         nextAction: {},
       })
       .returning({ id: activityLogs.id });
@@ -300,17 +413,8 @@ export async function createFormulaActivityLogAction(formData: FormData) {
       return;
     }
 
-    await db.insert(recipeApplications).values({
-      recipeType: "spraying",
-      recipeId: formulaId,
-      plotName: plotSlug,
-      amountUsed: `${actualVolumeLiters}L`,
-      notes: note || null,
-      appliedAt: new Date(),
-    });
-
     revalidatePath("/");
   } catch (error) {
-    console.error("createFormulaActivityLogAction failed", error);
+    console.error("createActivityLogAction failed", error);
   }
 }

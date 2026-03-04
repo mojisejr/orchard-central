@@ -10,10 +10,14 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
+export const ACTIVITY_TYPES = ["spraying", "fertilizing", "watering", "monitoring", "pruning", "other"] as const;
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
 export const activityLogs = pgTable("activity_logs", {
   id: uuid("id").defaultRandom().primaryKey(),
   activityType: varchar("activity_type").notNull(),
   plotName: varchar("plot_name").notNull(),
+  treeId: varchar("tree_id"),
   details: jsonb("details").notNull().default({}),
   notes: text("notes"),
   nextAction: jsonb("next_action").notNull().default({}),

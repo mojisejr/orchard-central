@@ -1,5 +1,5 @@
 import {
-  createFormulaActivityLogAction,
+  createActivityLogAction,
   createSprayingRecipeAction,
   listRecentActivityLogs,
   listSprayingRecipes,
@@ -197,14 +197,17 @@ export default async function Home({ searchParams }: HomeProps) {
 
       <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4">
         <p className="text-sm font-medium">Smart Activity Logger (MVP)</p>
-        <form action={createFormulaActivityLogAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <select name="action" defaultValue="spray" className="rounded-lg border bg-surface px-3 py-2 text-sm" aria-label="action">
-            <option value="spray">spray</option>
-            <option value="fertilize">fertilize</option>
-            <option value="water">water</option>
+        <form action={createActivityLogAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <select name="activityType" defaultValue="spraying" className="rounded-lg border bg-surface px-3 py-2 text-sm" aria-label="action">
+            <option value="spraying">spraying</option>
+            <option value="fertilizing">fertilizing</option>
+            <option value="watering">watering</option>
+            <option value="monitoring">monitoring</option>
+            <option value="pruning">pruning</option>
+            <option value="other">other</option>
           </select>
-          <input name="plotSlug" required className="rounded-lg border bg-surface px-3 py-2 text-sm" defaultValue="suan_ban" aria-label="plot" />
-          <select name="formulaId" required className="rounded-lg border bg-surface px-3 py-2 text-sm sm:col-span-2" aria-label="formula">
+          <input name="plotName" required className="rounded-lg border bg-surface px-3 py-2 text-sm" defaultValue="suan_ban" aria-label="plot" />
+          <select name="formulaId" className="rounded-lg border bg-surface px-3 py-2 text-sm sm:col-span-2" aria-label="formula">
             {recipes.length === 0 ? (
               <option value="">ยังไม่มีสูตร</option>
             ) : (
