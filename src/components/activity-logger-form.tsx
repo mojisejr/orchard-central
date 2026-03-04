@@ -6,6 +6,8 @@ import { useFormStatus } from "react-dom";
 type ActivityType = "spraying" | "fertilizing" | "watering" | "monitoring" | "pruning" | "other";
 type Mode = "recipe" | "manual";
 type WateringSource = "irrigation" | "rain";
+type NextActionType = "none" | "reminder" | "follow_up" | "harvest_forecast";
+type NextActionMode = "semantic" | "manual";
 
 const PLOTS = [
   { value: "suan_ban", label: "สวนบ้าน" },
@@ -30,6 +32,9 @@ export function ActivityLoggerForm({ action, recipes, defaultVolume }: ActivityL
   const [activityType, setActivityType] = useState<ActivityType>("spraying");
   const [mode, setMode] = useState<Mode>("recipe");
   const [wateringSource, setWateringSource] = useState<WateringSource>("irrigation");
+  const [enableNextAction, setEnableNextAction] = useState(false);
+  const [nextActionType, setNextActionType] = useState<NextActionType>("reminder");
+  const [nextActionMode, setNextActionMode] = useState<NextActionMode>("semantic");
   const [hasSubmitted, setHasSubmitted] = useState(false);
 
   const showModeSwitch = activityType === "spraying";
@@ -209,6 +214,96 @@ export function ActivityLoggerForm({ action, recipes, defaultVolume }: ActivityL
       <input type="hidden" name="method" value={selectedMethod} />
 
       <input name="note" className="rounded-lg border bg-surface px-3 py-2 text-sm sm:col-span-2" placeholder="หมายเหตุงานรอบนี้" />
+
+      <div className="sm:col-span-2 rounded-lg border bg-surface p-3">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={enableNextAction}
+            onChange={(event) => {
+              setEnableNextAction(event.target.checked);
+            }}
+          />
+          🔔 ตั้งเตือน / ติดตามผล
+        </label>
+
+        {enableNextAction ? (
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <select
+              name="nextActionType"
+              value={nextActionType}
+              onChange={(event) => setNextActionType(event.target.value as NextActionType)}
+              className="rounded-lg border bg-surface px-3 py-2 text-sm"
+              aria-label="next action type"
+            >
+              <option value="reminder">เตือนความจำ</option>
+              <option value="follow_up">ติดตามผล</option>
+              <option value="harvest_forecast">กำหนดเก็บเกี่ยว</option>
+            </select>
+
+            <select
+              value={nextActionMode}
+              onChange={(event) => setNextActionMode(event.target.value as NextActionMode)}
+              className="rounded-lg border bg-surface px-3 py-2 text-sm"
+              aria-label="next action mode"
+            >
+              <option value="semantic">กำหนดแบบจำนวนวัน</option>
+              <option value="manual">ระบุวันที่เอง</option>
+            </select>
+
+            {nextActionMode === "semantic" ? (
+              <>
+                <input
+                  key="target-days-semantic"
+                  name="targetDays"
+                  type="number"
+                  min={1}
+                  step={1}
+                  className="rounded-lg border bg-surface px-3 py-2 text-sm"
+                  placeholder="อีกกี่วัน (Days to Target)"
+                  required
+                />
+                <input
+                  key="warning-days-semantic"
+                  name="warningDays"
+                  type="number"
+                  min={0}
+                  step={1}
+                  className="rounded-lg border bg-surface px-3 py-2 text-sm"
+                  placeholder="เตือนก่อนกี่วัน (Warning Days)"
+                />
+                <input key="custom-date-semantic" type="hidden" name="customDate" value="" />
+              </>
+            ) : (
+              <>
+                <input
+                  key="custom-date-manual"
+                  name="customDate"
+                  type="date"
+                  className="rounded-lg border bg-surface px-3 py-2 text-sm"
+                  required
+                />
+                <input key="target-days-manual" type="hidden" name="targetDays" value="" />
+                <input key="warning-days-manual" type="hidden" name="warningDays" value="0" />
+              </>
+            )}
+
+            <input
+              name="nextActionMessage"
+              className="rounded-lg border bg-surface px-3 py-2 text-sm sm:col-span-2"
+              placeholder="ข้อความเตือน เช่น ตรวจแผลใบอีกครั้ง"
+            />
+          </div>
+        ) : (
+          <>
+            <input type="hidden" name="nextActionType" value="none" />
+            <input type="hidden" name="targetDays" value="" />
+            <input type="hidden" name="warningDays" value="0" />
+            <input type="hidden" name="customDate" value="" />
+            <input type="hidden" name="nextActionMessage" value="" />
+          </>
+        )}
+      </div>
 
       <SubmitButton />
       <FormStatusFeedback hasSubmitted={hasSubmitted} />
