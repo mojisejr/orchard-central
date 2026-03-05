@@ -110,7 +110,7 @@ export default async function Home({ searchParams }: HomeProps) {
 
   return (
     <main className="relative min-h-screen bg-background px-4 pb-6 pt-4 text-foreground">
-      <section className="frosted-surface rounded-[var(--radius-card)] p-4">
+      <section className="frosted-surface rounded-card p-4">
         <p className="text-sm text-text-subtle">Orchard Central</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Phase 1: Digital Notebook</h1>
         <p className="mt-2 text-sm text-text-muted">
@@ -123,7 +123,7 @@ export default async function Home({ searchParams }: HomeProps) {
         )}
       </section>
 
-      <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4" aria-label="Next action alerts">
+      <section className="mt-4 rounded-card border bg-surface-raised p-4" aria-label="Next action alerts">
         <div className="flex items-center justify-between">
           <p className="text-sm font-medium">Next Action Alerts</p>
           <span className="rounded-full border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-xs text-status-warning">
@@ -174,7 +174,7 @@ export default async function Home({ searchParams }: HomeProps) {
         )}
       </section>
 
-      <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4">
+      <section className="mt-4 rounded-card border bg-surface-raised p-4">
         <p className="text-sm font-medium">Formula Registry (Base 200L)</p>
         <form className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3" method="get">
           <input
@@ -268,7 +268,7 @@ export default async function Home({ searchParams }: HomeProps) {
         )}
       </section>
 
-      <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4">
+      <section className="mt-4 rounded-card border bg-surface-raised p-4">
         <p className="text-sm font-medium">Smart Activity Logger (MVP)</p>
         <ActivityLoggerForm
           action={createActivityLogAction}
@@ -281,7 +281,7 @@ export default async function Home({ searchParams }: HomeProps) {
         />
       </section>
 
-      <section className="mt-4 rounded-[var(--radius-card)] border bg-surface-raised p-4">
+      <section className="mt-4 rounded-card border bg-surface-raised p-4">
         <p className="text-sm font-medium">Live Log Table</p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[480px] border-collapse text-sm">
@@ -326,7 +326,7 @@ export default async function Home({ searchParams }: HomeProps) {
 
       <nav
         aria-label="Bottom navigation"
-        className="frosted-surface fixed inset-x-0 bottom-0 mx-auto flex h-[var(--space-nav-height)] w-full max-w-md items-center justify-around px-2"
+        className="frosted-surface fixed inset-x-0 bottom-0 mx-auto flex h-nav-height w-full max-w-md items-center justify-around px-2"
       >
         <button type="button" className="rounded-lg px-3 text-sm text-foreground">
           Home
