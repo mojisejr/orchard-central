@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  buildWeatherDiagnostics,
+  dedupeWeatherRows,
+  loadWeatherRowsWithFallback,
+  resolveCanonicalLocationId,
+} from "@/src/server/dashboard-brief";
+
+describe("dashboard weather server pipeline", () => {
+  it("maps SSOT and Thai aliases to canonical location IDs", () => {
+    expect(resolveCanonicalLocationId("สวนบ้าน")).toBe("home-garden");
+    expect(resolveCanonicalLocationId("home_garden")).toBe("home-garden");
+    expect(resolveCanonicalLocationId("lower garden")).toBe("lower-garden");
+  });
+
+  it("deduplicates location/date by latest fetchedAt", () => {
+    const deduped = dedupeWeatherRows([
+      {
+        locationId: "home-garden",
+        date: new Date("2026-03-14T00:00:00.000Z"),
+        tempMaxC: 34,
+        tempMinC: 25,
+        humidityPct: 70,
+        windKph: 8,
+        rainMm: 0,
+        condition: "มีเมฆ",
+        vpdKpa: 1.2,
+        fetchedAt: new Date("2026-03-13T10:00:00.000Z"),
+      },
+      {
+        locationId: "home-garden",
+        date: new Date("2026-03-14T00:00:00.000Z"),
+        tempMaxC: 36,
+        tempMinC: 24,
+        humidityPct: 60,
+        windKph: 12,
+        rainMm: 0,
+        condition: "แดดจัด",
+        vpdKpa: 1.6,
+        fetchedAt: new Date("2026-03-13T12:00:00.000Z"),
+      },
+    ]);
+
+    expect(deduped).toHaveLength(1);
+    expect(deduped[0]?.condition).toBe("แดดจัด");
+  });
+
+  it("falls back to secondary weather table when primary returns empty rows", async () => {
+    const execute = vi
+      .fn<(query: unknown) => Promise<unknown>>()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [{
+          location_id: "home-garden",
+          forecast_date: "2026-03-14",
+          tc_max: 35,
+          tc_min: 25,
+          rh_percent: 64,
+          fetched_at: "2026-03-13T12:00:00.000Z",
+        }],
+      });
+
+    const result = await loadWeatherRowsWithFallback({ execute });
+
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(result.status).toBe("ready");
+    expect(result.rows).toHaveLength(1);
+    expect(result.source).toBe("weather_forecast");
+  });
+
+  it("surfaces diagnostics when fetched rows cannot be parsed", () => {
+    const diagnostics = buildWeatherDiagnostics(
+      [{ foo: "bar" }],
+      [],
+      "weather_forecasts",
+    );
+
+    expect(diagnostics.fetchedRowCount).toBe(1);
+    expect(diagnostics.parsedRowCount).toBe(0);
+    expect(diagnostics.source).toBe("weather_forecasts");
+  });
+});

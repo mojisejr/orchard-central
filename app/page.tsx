@@ -30,6 +30,7 @@ export default async function HomePage() {
   ]);
 
   const dbNotice = resolveDbNotice([logResult.status, pendingResult.status, plotResult.status]);
+  const weatherNotice = plotResult.weatherNotice;
 
   return (
     <main className="relative min-h-screen bg-background px-4 pb-6 pt-4 text-foreground">
@@ -42,6 +43,11 @@ export default async function HomePage() {
         {dbNotice && (
           <p className="mt-3 rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-sm text-status-danger">
             {dbNotice}
+          </p>
+        )}
+        {weatherNotice && (
+          <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+            หมายเหตุพยากรณ์อากาศ: {weatherNotice}
           </p>
         )}
       </section>
