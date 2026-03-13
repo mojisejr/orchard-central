@@ -4,14 +4,22 @@ import {
   buildWeatherDiagnostics,
   dedupeWeatherRows,
   loadWeatherRowsWithFallback,
+  resolveCanonicalPlotName,
   resolveCanonicalLocationId,
 } from "@/src/server/dashboard-brief";
 
 describe("dashboard weather server pipeline", () => {
   it("maps SSOT and Thai aliases to canonical location IDs", () => {
-    expect(resolveCanonicalLocationId("สวนบ้าน")).toBe("home-garden");
-    expect(resolveCanonicalLocationId("home_garden")).toBe("home-garden");
-    expect(resolveCanonicalLocationId("lower garden")).toBe("lower-garden");
+    expect(resolveCanonicalLocationId("สวนบ้าน")).toBe("suan-ban");
+    expect(resolveCanonicalLocationId("home_garden")).toBe("suan-ban");
+    expect(resolveCanonicalLocationId("suan-ban")).toBe("suan-ban");
+    expect(resolveCanonicalLocationId("lower garden")).toBe("suan-lang");
+  });
+
+  it("normalizes activity plot slugs to Thai dashboard plot names", () => {
+    expect(resolveCanonicalPlotName("suan_ban")).toBe("สวนบ้าน");
+    expect(resolveCanonicalPlotName("suan-lang")).toBe("สวนล่าง");
+    expect(resolveCanonicalPlotName("praeng_phun")).toBe("แปลงพันธุ์ไม้");
   });
 
   it("deduplicates location/date by latest fetchedAt", () => {
@@ -44,6 +52,7 @@ describe("dashboard weather server pipeline", () => {
 
     expect(deduped).toHaveLength(1);
     expect(deduped[0]?.condition).toBe("แดดจัด");
+    expect(deduped[0]?.locationId).toBe("home-garden");
   });
 
   it("falls back to secondary weather table when primary returns empty rows", async () => {

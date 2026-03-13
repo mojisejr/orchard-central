@@ -54,17 +54,63 @@ type WeatherDiagnostics = {
 export const DASHBOARD_PLOTS = ["แปลงพันธุ์ไม้", "สวนบ้าน", "สวนล่าง", "สวนมะขาม"] as const;
 
 const PLOT_TO_LOCATION_ID: Record<(typeof DASHBOARD_PLOTS)[number], string> = {
-  แปลงพันธุ์ไม้: "plant-variety-plot",
-  สวนบ้าน: "home-garden",
-  สวนล่าง: "lower-garden",
-  สวนมะขาม: "tamarind-garden",
+  แปลงพันธุ์ไม้: "pang-phan-mai",
+  สวนบ้าน: "suan-ban",
+  สวนล่าง: "suan-lang",
+  สวนมะขาม: "suan-makham",
 };
 
+const PLOT_NAME_ALIASES: Record<(typeof DASHBOARD_PLOTS)[number], string[]> = {
+  แปลงพันธุ์ไม้: [
+    "แปลงพันธุ์ไม้",
+    "praeng_phun",
+    "praeng-phun",
+    "pang-phan-mai",
+    "pang_phan_mai",
+    "plant-variety-plot",
+    "plant_variety_plot",
+  ],
+  สวนบ้าน: ["สวนบ้าน", "suan-ban", "suan_ban", "home-garden", "home_garden"],
+  สวนล่าง: ["สวนล่าง", "suan-lang", "suan_lang", "lower-garden", "lower_garden"],
+  สวนมะขาม: ["สวนมะขาม", "suan-makham", "suan_makham", "tamarind-garden", "tamarind_garden"],
+};
+
+const PLOT_TOKEN_TO_DISPLAY_NAME = new Map<string, (typeof DASHBOARD_PLOTS)[number]>();
+
+for (const [displayName, aliases] of Object.entries(PLOT_NAME_ALIASES) as Array<[(typeof DASHBOARD_PLOTS)[number], string[]]>) {
+  PLOT_TOKEN_TO_DISPLAY_NAME.set(normalizeLocationToken(displayName), displayName);
+  for (const alias of aliases) {
+    PLOT_TOKEN_TO_DISPLAY_NAME.set(normalizeLocationToken(alias), displayName);
+  }
+}
+
+const ACCEPTED_ACTIVITY_PLOT_NAMES = Array.from(
+  new Set(
+    Object.values(PLOT_NAME_ALIASES)
+      .flat()
+      .concat([...DASHBOARD_PLOTS]),
+  ),
+);
+
 const LOCATION_ALIASES: Record<string, string[]> = {
-  "plant-variety-plot": ["plant-variety-plot", "plant_variety_plot", "plant nursery", "nursery", "แปลงพันธุ์ไม้"],
-  "home-garden": ["home-garden", "home_garden", "home garden", "สวนบ้าน"],
-  "lower-garden": ["lower-garden", "lower_garden", "lower garden", "สวนล่าง"],
-  "tamarind-garden": ["tamarind-garden", "tamarind_garden", "tamarind garden", "สวนมะขาม"],
+  "pang-phan-mai": [
+    "pang-phan-mai",
+    "pang_phan_mai",
+    "plant-variety-plot",
+    "plant_variety_plot",
+    "nursery",
+    "แปลงพันธุ์ไม้",
+  ],
+  "suan-ban": ["suan-ban", "suan_ban", "home-garden", "home_garden", "home garden", "สวนบ้าน"],
+  "suan-lang": ["suan-lang", "suan_lang", "lower-garden", "lower_garden", "lower garden", "สวนล่าง"],
+  "suan-makham": [
+    "suan-makham",
+    "suan_makham",
+    "tamarind-garden",
+    "tamarind_garden",
+    "tamarind garden",
+    "สวนมะขาม",
+  ],
 };
 
 const LOCATION_ALIAS_TO_CANONICAL = new Map<string, string>();
@@ -147,6 +193,14 @@ export function resolveCanonicalLocationId(rawValue: string | null | undefined) 
   return LOCATION_ALIAS_TO_CANONICAL.get(token) ?? token;
 }
 
+export function resolveCanonicalPlotName(rawValue: string | null | undefined) {
+  if (!rawValue || !rawValue.trim()) {
+    return null;
+  }
+
+  return PLOT_TOKEN_TO_DISPLAY_NAME.get(normalizeLocationToken(rawValue)) ?? null;
+}
+
 function resolvePlotLocationId(plotName: string) {
   return PLOT_TO_LOCATION_ID[plotName as (typeof DASHBOARD_PLOTS)[number]] ?? resolveCanonicalLocationId(plotName);
 }
@@ -206,12 +260,12 @@ const WEATHER_QUERY_CANDIDATES: WeatherQueryCandidate[] = [
   {
     source: "weather_forecasts",
     query:
-      "select * from weather_forecasts where forecast_date >= CURRENT_DATE order by forecast_date asc, fetched_at desc nulls last limit 1200",
+      "select * from weather_forecasts order by forecast_date asc, fetched_at desc nulls last limit 1200",
   },
   {
     source: "weather_forecast",
     query:
-      "select * from weather_forecast where forecast_date >= CURRENT_DATE order by forecast_date asc, updated_at desc nulls last limit 1200",
+      "select * from weather_forecast order by forecast_date asc, updated_at desc nulls last limit 1200",
   },
 ];
 
@@ -349,11 +403,29 @@ function mapWeatherDays(rows: NormalizedWeatherRow[], plotName: string): Weather
   const sevenDaysLater = new Date(today);
   sevenDaysLater.setDate(today.getDate() + 6);
 
-  return selectedRows
-    .filter((row) => {
+  const currentWindowRows = selectedRows.filter((row) => {
+    const rowDay = normalizeDay(row.date);
+    return rowDay >= today && rowDay <= sevenDaysLater;
+  });
+
+  const windowRows = currentWindowRows.length > 0 ? currentWindowRows : (() => {
+    if (selectedRows.length === 0) {
+      return [] as NormalizedWeatherRow[];
+    }
+
+    const latestDate = normalizeDay(
+      selectedRows.reduce((latest, row) => (row.date > latest ? row.date : latest), selectedRows[0]!.date),
+    );
+    const fallbackStart = new Date(latestDate);
+    fallbackStart.setDate(latestDate.getDate() - 6);
+
+    return selectedRows.filter((row) => {
       const rowDay = normalizeDay(row.date);
-      return rowDay >= today && rowDay <= sevenDaysLater;
-    })
+      return rowDay >= fallbackStart && rowDay <= latestDate;
+    });
+  })();
+
+  return windowRows
     .sort((a, b) => a.date.getTime() - b.date.getTime())
     .slice(0, 7)
     .map((row) => ({
@@ -434,12 +506,45 @@ async function loadLatestActivities(plotNames: readonly string[]) {
         lastAt: sql<Date>`max(${activityLogs.createdAt})`,
       })
       .from(activityLogs)
-      .where(and(inArray(activityLogs.plotName, [...plotNames]), inArray(activityLogs.activityType, ["watering", "spraying"])))
+      .where(
+        and(
+          inArray(activityLogs.plotName, [...plotNames, ...ACCEPTED_ACTIVITY_PLOT_NAMES]),
+          inArray(activityLogs.activityType, ["watering", "spraying"]),
+        ),
+      )
       .groupBy(activityLogs.plotName, activityLogs.activityType);
+
+    const normalizedRows = rows
+      .map((row) => {
+        const canonicalPlotName = resolveCanonicalPlotName(row.plotName);
+        const normalizedLastAt = toDate(row.lastAt);
+
+        if (!canonicalPlotName || !normalizedLastAt) {
+          return null;
+        }
+
+        return {
+          ...row,
+          plotName: canonicalPlotName,
+          lastAt: normalizedLastAt,
+        };
+      })
+      .filter((row): row is LastActivityRecord => row !== null);
+
+    const latestPerPlotType = new Map<string, LastActivityRecord>();
+
+    for (const row of normalizedRows) {
+      const key = `${row.plotName}|${row.activityType}`;
+      const existing = latestPerPlotType.get(key);
+
+      if (!existing || row.lastAt > existing.lastAt) {
+        latestPerPlotType.set(key, row);
+      }
+    }
 
     return {
       status: "ready" as DbReadStatus,
-      records: rows,
+      records: [...latestPerPlotType.values()],
     };
   } catch (error) {
     return {

@@ -45,6 +45,14 @@ export function getElapsedDays(from: Date | null, to = new Date()) {
     return null;
   }
 
+  if (!(from instanceof Date) || Number.isNaN(from.getTime())) {
+    return null;
+  }
+
+  if (!(to instanceof Date) || Number.isNaN(to.getTime())) {
+    return null;
+  }
+
   const fromDay = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const toDay = new Date(to.getFullYear(), to.getMonth(), to.getDate());
 
