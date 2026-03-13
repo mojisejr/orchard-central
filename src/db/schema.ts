@@ -70,3 +70,17 @@ export const recipeApplications = pgTable("recipe_applications", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const weatherForecasts = pgTable("weather_forecast", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  plotName: varchar("plot_name"),
+  forecastDate: timestamp("forecast_date", { withTimezone: true }).notNull(),
+  condition: text("condition"),
+  tempMaxC: numeric("temp_max_c", { precision: 5, scale: 2 }),
+  tempMinC: numeric("temp_min_c", { precision: 5, scale: 2 }),
+  humidityPct: numeric("humidity_pct", { precision: 5, scale: 2 }),
+  windKph: numeric("wind_kph", { precision: 5, scale: 2 }),
+  rainMm: numeric("rain_mm", { precision: 6, scale: 2 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
