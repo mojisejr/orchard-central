@@ -4,6 +4,18 @@ export type WeatherDataStatus = DbReadStatus | "no_data" | "schema_mismatch" | "
 
 export type WeatherSource = "weather_forecasts" | "weather_forecast";
 
+export type WeatherQueryMode = "current_window" | "historical";
+
+export type WeatherDiagnosticsReason =
+  | "ready"
+  | "missing_env"
+  | "no_data"
+  | "schema_mismatch"
+  | "no_current_window"
+  | "source_exhausted"
+  | "db_auth_failed"
+  | "db_query_failed";
+
 export type RawWeatherRow = Record<string, unknown>;
 
 export type NormalizedWeatherRow = {
@@ -26,6 +38,14 @@ export type WeatherDiagnostics = {
   currentWindowRowCount: number;
   hasHistoricalRows: boolean;
   queryError: boolean;
+  reasonCode: WeatherDiagnosticsReason;
+  mode: WeatherQueryMode;
+  windowStartKey: string;
+  windowEndKey: string;
+  usedHistoricalFallback: boolean;
+  locationIds: string[];
+  includeGlobalRows: boolean;
+  sourceAttempts: WeatherSource[];
 };
 
 export type WeatherQueryCandidate = {
@@ -38,18 +58,26 @@ export type WeatherLoadResult = {
   rows: RawWeatherRow[];
   source: WeatherSource | null;
   hadQueryError: boolean;
+  sourceAttempts: WeatherSource[];
 };
 
 export type WeatherDbLike = {
   execute: (query: unknown) => Promise<unknown>;
 };
 
-export type WeatherQueryManagerOptions = {
+export type WeatherWindowQuery = {
+  mode?: WeatherQueryMode;
   includeHistoricalFallback?: boolean;
   windowDays?: number;
   timezone?: string;
-  maxRows?: number;
+  maxRowsPerSource?: number;
   now?: Date;
+  locationIds?: string[];
+  includeGlobalRows?: boolean;
+  sourcePriority?: WeatherSource[];
+};
+
+export type WeatherQueryManagerOptions = WeatherWindowQuery & {
   canonicalizeLocationId?: (rawValue: string | null | undefined) => string | null;
 };
 

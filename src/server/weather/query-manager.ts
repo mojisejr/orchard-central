@@ -8,16 +8,38 @@ import type {
   WeatherDataStatus,
   WeatherDbLike,
   WeatherDiagnostics,
+  WeatherDiagnosticsReason,
   WeatherLoadResult,
   WeatherQueryCandidate,
   WeatherQueryManagerOptions,
+  WeatherQueryMode,
   WeatherQueryManagerResult,
+  WeatherSource,
+  WeatherWindowQuery,
   WeatherWindowSelection,
 } from "@/src/server/weather/contracts";
 
 const DEFAULT_TIMEZONE = "Asia/Bangkok";
 const DEFAULT_WINDOW_DAYS = 7;
 const DEFAULT_MAX_ROWS = 1200;
+
+type ResolvedWeatherQuery = {
+  mode: WeatherQueryMode;
+  includeHistoricalFallback: boolean;
+  windowDays: number;
+  timezone: string;
+  now: Date;
+  maxRowsPerSource: number;
+  locationIds: string[];
+  includeGlobalRows: boolean;
+  sourcePriority: WeatherSource[];
+};
+
+type WeatherCandidatePurpose = "window" | "historical_probe";
+
+type WeatherQueryCandidateWithPurpose = WeatherQueryCandidate & {
+  purpose: WeatherCandidatePurpose;
+};
 
 function mapDbErrorToStatus(error: unknown): DbReadStatus {
   if (
@@ -98,6 +120,75 @@ function shiftDayKey(dayKey: string, days: number) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function escapeSqlLiteral(value: string) {
+  return value.replace(/'/g, "''");
+}
+
+function normalizeLocationIds(locationIds: string[] | undefined) {
+  if (!locationIds || locationIds.length === 0) {
+    return [];
+  }
+
+  const safe = new Set<string>();
+  for (const id of locationIds) {
+    if (typeof id !== "string") {
+      continue;
+    }
+
+    const trimmed = id.trim();
+    if (!trimmed) {
+      continue;
+    }
+
+    safe.add(trimmed.toLowerCase());
+  }
+
+  return [...safe];
+}
+
+function normalizeSourcePriority(sourcePriority: WeatherSource[] | undefined) {
+  const defaultPriority: WeatherSource[] = ["weather_forecasts", "weather_forecast"];
+
+  if (!sourcePriority || sourcePriority.length === 0) {
+    return defaultPriority;
+  }
+
+  const seen = new Set<WeatherSource>();
+  const normalized: WeatherSource[] = [];
+
+  for (const source of sourcePriority) {
+    if ((source === "weather_forecasts" || source === "weather_forecast") && !seen.has(source)) {
+      seen.add(source);
+      normalized.push(source);
+    }
+  }
+
+  for (const source of defaultPriority) {
+    if (!seen.has(source)) {
+      normalized.push(source);
+    }
+  }
+
+  return normalized;
+}
+
+function resolveQueryIntent(query: WeatherWindowQuery = {}): ResolvedWeatherQuery {
+  const mode: WeatherQueryMode = query.mode ?? "current_window";
+  const windowDays = Math.max(1, query.windowDays ?? DEFAULT_WINDOW_DAYS);
+
+  return {
+    mode,
+    includeHistoricalFallback: query.includeHistoricalFallback ?? mode === "historical",
+    windowDays,
+    timezone: query.timezone ?? DEFAULT_TIMEZONE,
+    now: query.now ?? new Date(),
+    maxRowsPerSource: Math.max(100, query.maxRowsPerSource ?? DEFAULT_MAX_ROWS),
+    locationIds: normalizeLocationIds(query.locationIds),
+    includeGlobalRows: query.includeGlobalRows ?? true,
+    sourcePriority: normalizeSourcePriority(query.sourcePriority),
+  };
+}
+
 export function toDayKeyInTimezone(date: Date, timezone = DEFAULT_TIMEZONE) {
   const { year, month, day } = getDatePartsInTimezone(date, timezone);
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -118,6 +209,37 @@ export function resolveWindowDayKeys(now = new Date(), windowDays = DEFAULT_WIND
     endKey,
     dayKeys,
   };
+}
+
+function buildSourceOrderBy(source: WeatherSource, mode: WeatherQueryMode) {
+  if (source === "weather_forecasts") {
+    return mode === "current_window"
+      ? "forecast_date asc, fetched_at desc nulls last"
+      : "forecast_date desc, fetched_at desc nulls last";
+  }
+
+  return mode === "current_window"
+    ? "forecast_date asc, updated_at desc nulls last"
+    : "forecast_date desc, updated_at desc nulls last";
+}
+
+function buildLocationWhereClause(locationIds: string[], includeGlobalRows: boolean) {
+  if (locationIds.length === 0) {
+    return "";
+  }
+
+  const quoted = locationIds.map((value) => `'${escapeSqlLiteral(value)}'`).join(", ");
+  const inScope = `location_id in (${quoted})`;
+
+  if (includeGlobalRows) {
+    return ` and (${inScope} or location_id is null)`;
+  }
+
+  return ` and ${inScope}`;
+}
+
+function buildDateWhereClause(startKey: string, endKey: string) {
+  return ` and forecast_date::date >= '${escapeSqlLiteral(startKey)}'::date and forecast_date::date <= '${escapeSqlLiteral(endKey)}'::date`;
 }
 
 export function mapWeatherRow(
@@ -196,19 +318,39 @@ export function dedupeWeatherRows(rows: NormalizedWeatherRow[], timezone = DEFAU
   return [...deduped.values()];
 }
 
-function buildWeatherQueryCandidates(maxRows = DEFAULT_MAX_ROWS): WeatherQueryCandidate[] {
-  const safeMaxRows = Math.max(100, maxRows);
+function buildWeatherQueryCandidates(intent: ResolvedWeatherQuery): WeatherQueryCandidateWithPurpose[] {
+  const range = resolveWindowDayKeys(intent.now, intent.windowDays, intent.timezone);
+  const sourceCandidates = intent.sourcePriority.map((source) => {
+    const table = source;
+    const orderByCurrent = buildSourceOrderBy(source, intent.mode);
+    const locationClause = buildLocationWhereClause(intent.locationIds, intent.includeGlobalRows);
+    const dateClause = intent.mode === "current_window" ? buildDateWhereClause(range.startKey, range.endKey) : "";
 
-  return [
-    {
-      source: "weather_forecasts",
-      query: `select * from weather_forecasts order by forecast_date asc, fetched_at desc nulls last limit ${safeMaxRows}`,
-    },
-    {
-      source: "weather_forecast",
-      query: `select * from weather_forecast order by forecast_date asc, updated_at desc nulls last limit ${safeMaxRows}`,
-    },
-  ];
+    return {
+      source,
+      purpose: "window" as const,
+      query: `select * from ${table} where forecast_date is not null${dateClause}${locationClause} order by ${orderByCurrent} limit ${intent.maxRowsPerSource}`,
+    };
+  });
+
+  if (intent.mode !== "current_window") {
+    return sourceCandidates;
+  }
+
+  const historicalProbeLimit = Math.min(300, intent.maxRowsPerSource);
+  const probeCandidates = intent.sourcePriority.map((source) => {
+    const table = source;
+    const locationClause = buildLocationWhereClause(intent.locationIds, intent.includeGlobalRows);
+    const orderByHistorical = buildSourceOrderBy(source, "historical");
+
+    return {
+      source,
+      purpose: "historical_probe" as const,
+      query: `select * from ${table} where forecast_date is not null${locationClause} order by ${orderByHistorical} limit ${historicalProbeLimit}`,
+    };
+  });
+
+  return [...sourceCandidates, ...probeCandidates];
 }
 
 function normalizeDbRows(result: unknown) {
@@ -217,7 +359,7 @@ function normalizeDbRows(result: unknown) {
   }
 
   if (typeof result === "object" && result !== null && "rows" in result) {
-    return (((result as { rows?: unknown }).rows ?? []) as RawWeatherRow[]);
+    return ((result as { rows?: unknown }).rows ?? []) as RawWeatherRow[];
   }
 
   return [] as RawWeatherRow[];
@@ -225,12 +367,20 @@ function normalizeDbRows(result: unknown) {
 
 export async function loadWeatherRowsWithFallback(
   db: WeatherDbLike,
-  options: Pick<WeatherQueryManagerOptions, "maxRows"> = {},
+  query: WeatherWindowQuery = {},
 ): Promise<WeatherLoadResult> {
+  const intent = resolveQueryIntent(query);
   let hadQueryError = false;
   let lastErrorStatus: DbReadStatus | null = null;
+  const sourceAttempts: WeatherSource[] = [];
 
-  for (const candidate of buildWeatherQueryCandidates(options.maxRows)) {
+  for (const candidate of buildWeatherQueryCandidates(intent)) {
+    sourceAttempts.push(candidate.source);
+
+    if (candidate.purpose === "historical_probe" && hadQueryError && lastErrorStatus) {
+      continue;
+    }
+
     try {
       const result = await db.execute(sql.raw(candidate.query));
       const rows = normalizeDbRows(result);
@@ -241,6 +391,7 @@ export async function loadWeatherRowsWithFallback(
           rows,
           source: candidate.source,
           hadQueryError,
+          sourceAttempts,
         };
       }
     } catch (error) {
@@ -255,6 +406,7 @@ export async function loadWeatherRowsWithFallback(
       rows: [],
       source: null,
       hadQueryError,
+      sourceAttempts,
     };
   }
 
@@ -263,6 +415,7 @@ export async function loadWeatherRowsWithFallback(
     rows: [],
     source: null,
     hadQueryError,
+    sourceAttempts,
   };
 }
 
@@ -320,22 +473,65 @@ export function pickWindowRows(
   };
 }
 
+function mapStatusToReason(status: WeatherDataStatus, queryError: boolean): WeatherDiagnosticsReason {
+  if (status === "db_auth_failed") {
+    return "db_auth_failed";
+  }
+
+  if (status === "db_query_failed") {
+    return "db_query_failed";
+  }
+
+  if (status === "ready") {
+    return "ready";
+  }
+
+  if (status === "no_data" && queryError) {
+    return "source_exhausted";
+  }
+
+  return status;
+}
+
 export function buildWeatherDiagnostics(
   rows: RawWeatherRow[],
   parsedRows: NormalizedWeatherRow[],
   source: WeatherDiagnostics["source"],
   options: {
+    status?: WeatherDataStatus;
+    mode?: WeatherQueryMode;
+    now?: Date;
+    windowDays?: number;
+    timezone?: string;
     currentWindowRowCount?: number;
     queryError?: boolean;
+    usedHistoricalFallback?: boolean;
+    locationIds?: string[];
+    includeGlobalRows?: boolean;
+    sourceAttempts?: WeatherSource[];
   } = {},
 ): WeatherDiagnostics {
+  const timezone = options.timezone ?? DEFAULT_TIMEZONE;
+  const windowDays = Math.max(1, options.windowDays ?? DEFAULT_WINDOW_DAYS);
+  const range = resolveWindowDayKeys(options.now, windowDays, timezone);
+  const status = options.status ?? "ready";
+  const queryError = options.queryError ?? false;
+
   return {
     source,
     fetchedRowCount: rows.length,
     parsedRowCount: parsedRows.length,
     currentWindowRowCount: options.currentWindowRowCount ?? 0,
     hasHistoricalRows: parsedRows.length > 0,
-    queryError: options.queryError ?? false,
+    queryError,
+    reasonCode: mapStatusToReason(status, queryError),
+    mode: options.mode ?? "current_window",
+    windowStartKey: range.startKey,
+    windowEndKey: range.endKey,
+    usedHistoricalFallback: options.usedHistoricalFallback ?? false,
+    locationIds: options.locationIds ?? [],
+    includeGlobalRows: options.includeGlobalRows ?? true,
+    sourceAttempts: options.sourceAttempts ?? [],
   };
 }
 
@@ -391,23 +587,39 @@ export async function runWeatherQueryManager(
   db: WeatherDbLike,
   options: WeatherQueryManagerOptions = {},
 ): Promise<WeatherQueryManagerResult> {
-  const timezone = options.timezone ?? DEFAULT_TIMEZONE;
-  const loadResult = await loadWeatherRowsWithFallback(db, { maxRows: options.maxRows });
+  const intent = resolveQueryIntent(options);
+  const loadResult = await loadWeatherRowsWithFallback(db, intent);
   const parsedRows = parseWeatherRows(loadResult.rows, options.canonicalizeLocationId);
-  const dedupedRows = dedupeWeatherRows(parsedRows, timezone);
+  const dedupedRows = dedupeWeatherRows(parsedRows, intent.timezone);
   const windowSelection = pickWindowRows(dedupedRows, {
-    now: options.now,
-    windowDays: options.windowDays,
-    timezone,
-    includeHistoricalFallback: options.includeHistoricalFallback,
+    now: intent.now,
+    windowDays: intent.windowDays,
+    timezone: intent.timezone,
+    includeHistoricalFallback: intent.includeHistoricalFallback,
   });
+
+  const status = resolveWeatherStatus(
+    loadResult,
+    buildWeatherDiagnostics(loadResult.rows, parsedRows, loadResult.source, {
+      currentWindowRowCount: windowSelection.windowRows.length,
+      queryError: loadResult.hadQueryError,
+    }),
+  );
 
   const diagnostics = buildWeatherDiagnostics(loadResult.rows, parsedRows, loadResult.source, {
+    status,
+    mode: intent.mode,
+    now: intent.now,
+    windowDays: intent.windowDays,
+    timezone: intent.timezone,
     currentWindowRowCount: windowSelection.windowRows.length,
     queryError: loadResult.hadQueryError,
+    usedHistoricalFallback: windowSelection.usedHistoricalFallback,
+    locationIds: intent.locationIds,
+    includeGlobalRows: intent.includeGlobalRows,
+    sourceAttempts: loadResult.sourceAttempts,
   });
 
-  const status = resolveWeatherStatus(loadResult, diagnostics);
   const notice = buildWeatherNotice(status, diagnostics);
 
   return {
@@ -416,5 +628,27 @@ export async function runWeatherQueryManager(
     diagnostics,
     parsedRows,
     dedupedRows,
+  };
+}
+
+export function forDashboardWeatherQuery(overrides: Partial<WeatherWindowQuery> = {}): WeatherWindowQuery {
+  return {
+    mode: "current_window",
+    windowDays: DEFAULT_WINDOW_DAYS,
+    timezone: DEFAULT_TIMEZONE,
+    includeHistoricalFallback: false,
+    includeGlobalRows: true,
+    ...overrides,
+  };
+}
+
+export function forHistoricalAnalysisQuery(overrides: Partial<WeatherWindowQuery> = {}): WeatherWindowQuery {
+  return {
+    mode: "historical",
+    windowDays: DEFAULT_WINDOW_DAYS,
+    timezone: DEFAULT_TIMEZONE,
+    includeHistoricalFallback: true,
+    includeGlobalRows: true,
+    ...overrides,
   };
 }

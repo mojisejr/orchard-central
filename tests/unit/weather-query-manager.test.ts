@@ -95,6 +95,7 @@ describe("weather query manager", () => {
         rows: [{ forecast_date: "2026-03-01" }],
         source: "weather_forecasts",
         hadQueryError: false,
+        sourceAttempts: ["weather_forecasts"],
       },
       diagnostics,
     );
@@ -110,16 +111,48 @@ describe("weather query manager", () => {
         rows: [{ forecast_date: "2026-03-14", tc_max: 35, tc_min: 25, location_id: "suan-ban" }],
       });
 
-    const result = await loadWeatherRowsWithFallback({ execute });
+    const result = await loadWeatherRowsWithFallback({ execute }, { mode: "current_window" });
 
     expect(execute).toHaveBeenCalledTimes(2);
     expect(result.status).toBe("ready");
     expect(result.source).toBe("weather_forecast");
   });
 
-  it("returns ready manager result with strict window notice when rows are stale", async () => {
+  it("keeps ready status for single-day current data", async () => {
     const execute = vi
       .fn<(query: unknown) => Promise<unknown>>()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            forecast_date: "2026-03-20",
+            location_id: "suan-lang",
+            tc_max: 35,
+            tc_min: 25,
+            rh_percent: 60,
+            fetched_at: "2026-03-13T23:57:36.000Z",
+          },
+        ],
+      });
+
+    const result = await runWeatherQueryManager(
+      { execute },
+      {
+        mode: "current_window",
+        now: new Date("2026-03-14T03:00:00.000Z"),
+        timezone: "Asia/Bangkok",
+        includeHistoricalFallback: false,
+      },
+    );
+
+    expect(result.status).toBe("ready");
+    expect(result.diagnostics.currentWindowRowCount).toBe(1);
+  });
+
+  it("surfaces no_current_window when only stale rows exist", async () => {
+    const execute = vi
+      .fn<(query: unknown) => Promise<unknown>>()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
         rows: [
           {
@@ -136,6 +169,7 @@ describe("weather query manager", () => {
     const result = await runWeatherQueryManager(
       { execute },
       {
+        mode: "current_window",
         now: new Date("2026-03-14T03:00:00.000Z"),
         timezone: "Asia/Bangkok",
         includeHistoricalFallback: false,
@@ -143,7 +177,45 @@ describe("weather query manager", () => {
     );
 
     expect(result.status).toBe("no_current_window");
-    expect(result.notice).toContain("ช่วงวันปัจจุบัน");
-    expect(result.diagnostics.parsedRowCount).toBe(1);
+    expect(result.diagnostics.reasonCode).toBe("no_current_window");
+  });
+
+  it("applies location scope without global rows when disabled", async () => {
+    const execute = vi
+      .fn<(query: unknown) => Promise<unknown>>()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            forecast_date: "2026-03-20",
+            location_id: "suan-lang",
+            tc_max: 35,
+            tc_min: 25,
+            rh_percent: 60,
+          },
+        ],
+      });
+
+    const result = await runWeatherQueryManager(
+      { execute },
+      {
+        mode: "current_window",
+        locationIds: ["suan-lang"],
+        includeGlobalRows: false,
+      },
+    );
+
+    expect(result.status).toBe("ready");
+    expect(result.diagnostics.locationIds).toEqual(["suan-lang"]);
+    expect(result.diagnostics.includeGlobalRows).toBe(false);
+  });
+
+  it("marks source_exhausted reason when query errors happen with no data", () => {
+    const diagnostics = buildWeatherDiagnostics([], [], null, {
+      status: "no_data",
+      queryError: true,
+      sourceAttempts: ["weather_forecasts", "weather_forecast"],
+    });
+
+    expect(diagnostics.reasonCode).toBe("source_exhausted");
   });
 });

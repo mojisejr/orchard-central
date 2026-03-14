@@ -12,6 +12,7 @@ import {
 import {
   buildWeatherDiagnostics,
   dedupeWeatherRows,
+  forDashboardWeatherQuery,
   loadWeatherRowsWithFallback,
   pickWindowRows,
   runWeatherQueryManager,
@@ -171,12 +172,13 @@ async function loadRawWeatherRows() {
     return null;
   }
 
-  return runWeatherQueryManager(db as unknown as { execute: (query: unknown) => Promise<unknown> }, {
-    includeHistoricalFallback: false,
-    timezone: "Asia/Bangkok",
-    windowDays: 7,
-    canonicalizeLocationId: resolveCanonicalLocationId,
-  });
+  return runWeatherQueryManager(
+    db as unknown as { execute: (query: unknown) => Promise<unknown> },
+    {
+      ...forDashboardWeatherQuery(),
+      canonicalizeLocationId: resolveCanonicalLocationId,
+    },
+  );
 }
 
 function formatDayLabel(date: Date) {
