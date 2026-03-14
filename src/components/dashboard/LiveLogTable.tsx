@@ -2,6 +2,7 @@ import type { ActivityLogListItem } from "@/app/actions";
 
 type LiveLogTableProps = {
   recentLogs: ActivityLogListItem[];
+  plotName?: string;
   title?: string;
 };
 
@@ -9,6 +10,11 @@ type LogSignal = {
   label: string;
   toneClassName: string;
   dotClassName: string;
+};
+
+type NextActionNotice = {
+  label: string;
+  toneClassName: string;
 };
 
 export function toActionLabel(activityType: string) {
@@ -99,7 +105,30 @@ export function resolveLogSignal(createdAt: Date | null | undefined, now = new D
   };
 }
 
-export function LiveLogTable({ recentLogs, title = "Live Log" }: LiveLogTableProps) {
+function isPendingNextAction(value: unknown): value is { status: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "status" in value &&
+    typeof (value as { status?: unknown }).status === "string"
+  );
+}
+
+export function resolveNextActionNotice(nextAction: unknown): NextActionNotice {
+  if (isPendingNextAction(nextAction) && nextAction.status === "pending") {
+    return {
+      label: "มี Next Action",
+      toneClassName: "border-status-success/30 bg-status-success/10 text-status-success",
+    };
+  }
+
+  return {
+    label: "ไม่มี Next Action",
+    toneClassName: "border-border-subtle bg-surface text-text-subtle",
+  };
+}
+
+export function LiveLogTable({ recentLogs, plotName, title = "Live Log" }: LiveLogTableProps) {
   return (
     <section className="rounded-card border border-border-subtle bg-surface-raised p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -118,6 +147,8 @@ export function LiveLogTable({ recentLogs, title = "Live Log" }: LiveLogTablePro
               formula_name?: string;
             };
             const signal = resolveLogSignal(log.createdAt);
+            const nextActionNotice = resolveNextActionNotice((log as { nextAction?: unknown }).nextAction);
+            const plotNameLabel = plotName ?? log.plotName;
 
             return (
               <li key={log.id} className="rounded-xl border border-border-subtle bg-surface px-3 py-2">
@@ -127,8 +158,20 @@ export function LiveLogTable({ recentLogs, title = "Live Log" }: LiveLogTablePro
                       <span className={`inline-block h-2 w-2 rounded-full ${signal.dotClassName}`} aria-hidden="true" />
                       {toActionLabel(log.activityType)}
                     </p>
+                    <p className="mt-1">
+                      <span className="inline-flex items-center rounded-full border border-border-subtle bg-surface-raised px-2 py-0.5 text-[10px] font-medium text-text-muted">
+                        {plotNameLabel}
+                      </span>
+                    </p>
                     <p className="mt-1 text-xs text-text-subtle">
                       สูตร: <span className="text-text-muted">{details.formula_name ?? "-"}</span>
+                    </p>
+                    <p className="mt-1">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${nextActionNotice.toneClassName}`}
+                      >
+                        {nextActionNotice.label}
+                      </span>
                     </p>
                     {log.notes ? <p className="mt-1 text-xs text-text-subtle">หมายเหตุ: {log.notes}</p> : null}
                   </div>

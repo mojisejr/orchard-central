@@ -1,7 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { LiveLogTable, formatRelativeTime, resolveLogSignal, toActionLabel } from "@/src/components/dashboard/LiveLogTable";
+import {
+  LiveLogTable,
+  formatRelativeTime,
+  resolveLogSignal,
+  resolveNextActionNotice,
+  toActionLabel,
+} from "@/src/components/dashboard/LiveLogTable";
 
 describe("live log feed formatting", () => {
   it("maps known activity types to Thai action labels", () => {
@@ -28,8 +34,38 @@ describe("live log feed formatting", () => {
   });
 
   it("shows explicit empty state for plots without logs", () => {
-    render(<LiveLogTable recentLogs={[]} title="Live Feed" />);
+    render(<LiveLogTable recentLogs={[]} plotName="สวนบ้าน" title="Live Feed" />);
 
     expect(screen.getByText("ยังไม่มีกิจกรรมล่าสุดของสวนนี้")).toBeInTheDocument();
+  });
+
+  it("resolves concise next-action notice", () => {
+    expect(resolveNextActionNotice({ status: "pending" }).label).toBe("มี Next Action");
+    expect(resolveNextActionNotice({ status: "completed" }).label).toBe("ไม่มี Next Action");
+    expect(resolveNextActionNotice(null).label).toBe("ไม่มี Next Action");
+  });
+
+  it("shows plot name badge and next action state in each log item", () => {
+    render(
+      <LiveLogTable
+        title="Live Feed"
+        plotName="สวนบ้าน"
+        recentLogs={[
+          {
+            id: "log-1",
+            activityType: "watering",
+            plotName: "สวนบ้าน",
+            treeId: null,
+            details: { formula_name: "สูตรเช้า" },
+            notes: null,
+            nextAction: { status: "pending" },
+            createdAt: new Date("2026-03-14T10:00:00.000Z"),
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("สวนบ้าน")).toBeInTheDocument();
+    expect(screen.getByText("มี Next Action")).toBeInTheDocument();
   });
 });

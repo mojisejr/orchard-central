@@ -36,7 +36,7 @@ export function PlotCard({ card, anchorId, defaultOpen = false, recentLogs = [] 
             weatherNotice={card.weatherWindowNotice}
           />
           <EvaporationGraph days={card.weatherDays} summary={card.drynessSummary} />
-          <LiveLogTable recentLogs={recentLogs} title="Live Feed" />
+          <LiveLogTable recentLogs={recentLogs} plotName={card.plotName} title="Live Feed" />
         </div>
       </details>
     </article>

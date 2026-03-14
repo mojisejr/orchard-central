@@ -37,6 +37,7 @@ export type ActivityLogListItem = {
   treeId: string | null;
   details: unknown;
   notes: string | null;
+  nextAction: unknown;
   createdAt: Date;
 };
 
@@ -214,6 +215,7 @@ export async function listRecentActivityLogs() {
         treeId: activityLogs.treeId,
         details: activityLogs.details,
         notes: activityLogs.notes,
+        nextAction: activityLogs.nextAction,
         createdAt: activityLogs.createdAt,
       })
       .from(activityLogs)
