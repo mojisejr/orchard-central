@@ -25,17 +25,21 @@ import type {
 
 export { buildWeatherDiagnostics, dedupeWeatherRows, loadWeatherRowsWithFallback };
 
-export const DASHBOARD_PLOTS = ["แปลงพันธุ์ไม้", "สวนบ้าน", "สวนล่าง", "สวนมะขาม"] as const;
+export const DASHBOARD_PLOTS = ["สวนบ้าน", "สวนล่าง", "สวนมะขาม"] as const;
 
 const PLOT_TO_LOCATION_ID: Record<(typeof DASHBOARD_PLOTS)[number], string> = {
-  แปลงพันธุ์ไม้: "pang-phan-mai",
   สวนบ้าน: "suan-ban",
   สวนล่าง: "suan-lang",
   สวนมะขาม: "suan-makham",
 };
 
 const PLOT_NAME_ALIASES: Record<(typeof DASHBOARD_PLOTS)[number], string[]> = {
-  แปลงพันธุ์ไม้: [
+  สวนบ้าน: [
+    "สวนบ้าน",
+    "suan-ban",
+    "suan_ban",
+    "home-garden",
+    "home_garden",
     "แปลงพันธุ์ไม้",
     "praeng_phun",
     "praeng-phun",
@@ -43,8 +47,8 @@ const PLOT_NAME_ALIASES: Record<(typeof DASHBOARD_PLOTS)[number], string[]> = {
     "pang_phan_mai",
     "plant-variety-plot",
     "plant_variety_plot",
+    "nursery",
   ],
-  สวนบ้าน: ["สวนบ้าน", "suan-ban", "suan_ban", "home-garden", "home_garden"],
   สวนล่าง: ["สวนล่าง", "suan-lang", "suan_lang", "lower-garden", "lower_garden"],
   สวนมะขาม: ["สวนมะขาม", "suan-makham", "suan_makham", "tamarind-garden", "tamarind_garden"],
 };
@@ -67,7 +71,13 @@ const ACCEPTED_ACTIVITY_PLOT_NAMES = Array.from(
 );
 
 const LOCATION_ALIASES: Record<string, string[]> = {
-  "pang-phan-mai": [
+  "suan-ban": [
+    "suan-ban",
+    "suan_ban",
+    "home-garden",
+    "home_garden",
+    "home garden",
+    "สวนบ้าน",
     "pang-phan-mai",
     "pang_phan_mai",
     "plant-variety-plot",
@@ -75,7 +85,6 @@ const LOCATION_ALIASES: Record<string, string[]> = {
     "nursery",
     "แปลงพันธุ์ไม้",
   ],
-  "suan-ban": ["suan-ban", "suan_ban", "home-garden", "home_garden", "home garden", "สวนบ้าน"],
   "suan-lang": ["suan-lang", "suan_lang", "lower-garden", "lower_garden", "lower garden", "สวนล่าง"],
   "suan-makham": [
     "suan-makham",

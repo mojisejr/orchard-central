@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  DASHBOARD_PLOTS,
   buildWeatherDiagnostics,
   dedupeWeatherRows,
   loadWeatherRowsWithFallback,
@@ -13,6 +14,8 @@ describe("dashboard weather server pipeline", () => {
   it("maps SSOT and Thai aliases to canonical location IDs", () => {
     expect(resolveCanonicalLocationId("สวนบ้าน")).toBe("suan-ban");
     expect(resolveCanonicalLocationId("home_garden")).toBe("suan-ban");
+    expect(resolveCanonicalLocationId("pang-phan-mai")).toBe("suan-ban");
+    expect(resolveCanonicalLocationId("nursery")).toBe("suan-ban");
     expect(resolveCanonicalLocationId("suan-ban")).toBe("suan-ban");
     expect(resolveCanonicalLocationId("lower garden")).toBe("suan-lang");
   });
@@ -20,7 +23,12 @@ describe("dashboard weather server pipeline", () => {
   it("normalizes activity plot slugs to Thai dashboard plot names", () => {
     expect(resolveCanonicalPlotName("suan_ban")).toBe("สวนบ้าน");
     expect(resolveCanonicalPlotName("suan-lang")).toBe("สวนล่าง");
-    expect(resolveCanonicalPlotName("praeng_phun")).toBe("แปลงพันธุ์ไม้");
+    expect(resolveCanonicalPlotName("praeng_phun")).toBe("สวนบ้าน");
+    expect(resolveCanonicalPlotName("แปลงพันธุ์ไม้")).toBe("สวนบ้าน");
+  });
+
+  it("keeps dashboard cards aligned with consolidated plot policy", () => {
+    expect(DASHBOARD_PLOTS).toEqual(["สวนบ้าน", "สวนล่าง", "สวนมะขาม"]);
   });
 
   it("deduplicates location/date by latest fetchedAt", () => {
