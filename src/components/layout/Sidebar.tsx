@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { PlusCircle, Home, List, Beaker, Menu, Settings, LogOut, Sprout, Leaf } from "lucide-react";
 import { useState } from "react";
 
+import { logoutAction } from "@/app/auth-actions";
+
 export function Sidebar() {
   const pathname = usePathname();
   const [isExpanded, setIsExpanded] = useState(true);
@@ -81,10 +83,16 @@ export function Sidebar() {
             <Settings className="h-5 w-5 shrink-0" />
             {isExpanded && <span>Settings</span>}
           </button>
-          <button className="w-full flex items-center gap-3 rounded-card px-3 py-2 text-sm font-medium text-red-500 hover:bg-red-500/10 transition-colors" title="Logout">
-            <LogOut className="h-5 w-5 shrink-0" />
-            {isExpanded && <span>Logout</span>}
-          </button>
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              className="w-full flex items-center gap-3 rounded-card px-3 py-2 text-sm font-medium text-red-500 hover:bg-red-500/10 transition-colors"
+              title="Logout"
+            >
+              <LogOut className="h-5 w-5 shrink-0" />
+              {isExpanded && <span>Logout</span>}
+            </button>
+          </form>
         </div>
       </div>
     </aside>
