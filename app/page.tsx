@@ -1,8 +1,8 @@
+import type { ActivityLogListItem } from "@/app/actions";
 import { listPendingNextActions, listRecentActivityLogs } from "@/app/actions";
-import { LiveLogTable } from "@/src/components/dashboard/LiveLogTable";
 import { NextActionAlerts } from "@/src/components/dashboard/NextActionAlerts";
 import { PlotCard } from "@/src/components/dashboard/PlotCard";
-import { listPlotDashboardCards } from "@/src/server/dashboard-brief";
+import { listPlotDashboardCards, resolveCanonicalPlotName } from "@/src/server/dashboard-brief";
 
 function buildPlotAnchorId(index: number) {
   return `plot-${index + 1}`;
@@ -26,6 +26,30 @@ function resolveDbNotice(statuses: string[]) {
   return null;
 }
 
+function groupLogsByPlot(recentLogs: ActivityLogListItem[], plotNames: string[]) {
+  const grouped = new Map<string, ActivityLogListItem[]>();
+
+  for (const plotName of plotNames) {
+    grouped.set(plotName, []);
+  }
+
+  for (const log of recentLogs) {
+    const canonicalPlot = resolveCanonicalPlotName(log.plotName) ?? log.plotName;
+
+    if (!grouped.has(canonicalPlot)) {
+      continue;
+    }
+
+    grouped.get(canonicalPlot)?.push(log);
+  }
+
+  for (const logs of grouped.values()) {
+    logs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  return grouped;
+}
+
 export default async function HomePage() {
   const [logResult, pendingResult, plotResult] = await Promise.all([
     listRecentActivityLogs(),
@@ -35,6 +59,10 @@ export default async function HomePage() {
 
   const dbNotice = resolveDbNotice([logResult.status, pendingResult.status, plotResult.status]);
   const weatherNotice = plotResult.weatherNotice;
+  const logsByPlot = groupLogsByPlot(
+    logResult.items,
+    plotResult.cards.map((card) => card.plotName),
+  );
   const plotSections = plotResult.cards.map((card, index) => ({
     card,
     anchorId: buildPlotAnchorId(index),
@@ -86,19 +114,14 @@ export default async function HomePage() {
 
       <section className="mt-4 space-y-3">
         {plotSections.map(({ card, anchorId }, index) => (
-          <PlotCard key={card.plotName} card={card} anchorId={anchorId} defaultOpen={index === 0} />
+          <PlotCard
+            key={card.plotName}
+            card={card}
+            anchorId={anchorId}
+            defaultOpen={index === 0}
+            recentLogs={logsByPlot.get(card.plotName) ?? []}
+          />
         ))}
-      </section>
-
-      <section className="mt-4">
-        <details className="rounded-card border border-border-subtle bg-surface-raised p-4">
-          <summary className="cursor-pointer list-none text-sm font-semibold uppercase tracking-wider text-text-muted [&::-webkit-details-marker]:hidden">
-            Live Log Table (ย่อ/ขยาย)
-          </summary>
-          <div className="mt-3">
-            <LiveLogTable recentLogs={logResult.items} />
-          </div>
-        </details>
       </section>
     </main>
   );

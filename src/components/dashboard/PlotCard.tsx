@@ -1,4 +1,6 @@
+import type { ActivityLogListItem } from "@/app/actions";
 import { EvaporationGraph } from "@/src/components/dashboard/EvaporationGraph";
+import { LiveLogTable } from "@/src/components/dashboard/LiveLogTable";
 import { PlotActivitySummary } from "@/src/components/dashboard/PlotActivitySummary";
 import { PlotWeatherTable } from "@/src/components/dashboard/PlotWeatherTable";
 import type { PlotDashboardCard } from "@/src/server/dashboard-brief";
@@ -7,9 +9,10 @@ type PlotCardProps = {
   card: PlotDashboardCard;
   anchorId?: string;
   defaultOpen?: boolean;
+  recentLogs?: ActivityLogListItem[];
 };
 
-export function PlotCard({ card, anchorId, defaultOpen = false }: PlotCardProps) {
+export function PlotCard({ card, anchorId, defaultOpen = false, recentLogs = [] }: PlotCardProps) {
   return (
     <article id={anchorId} className="frosted-surface scroll-mt-28 rounded-card border border-white/10 p-4">
       <details open={defaultOpen}>
@@ -33,6 +36,7 @@ export function PlotCard({ card, anchorId, defaultOpen = false }: PlotCardProps)
             weatherNotice={card.weatherWindowNotice}
           />
           <EvaporationGraph days={card.weatherDays} summary={card.drynessSummary} />
+          <LiveLogTable recentLogs={recentLogs} title="Live Feed" />
         </div>
       </details>
     </article>
