@@ -7,6 +7,7 @@ import {
   resolveCanonicalPlotName,
   resolveCanonicalLocationId,
 } from "@/src/server/dashboard-brief";
+import { pickWindowRows } from "@/src/server/weather/query-manager";
 
 describe("dashboard weather server pipeline", () => {
   it("maps SSOT and Thai aliases to canonical location IDs", () => {
@@ -88,5 +89,33 @@ describe("dashboard weather server pipeline", () => {
     expect(diagnostics.fetchedRowCount).toBe(1);
     expect(diagnostics.parsedRowCount).toBe(0);
     expect(diagnostics.source).toBe("weather_forecasts");
+  });
+
+  it("keeps strict 7-day window for dashboard and does not auto-fallback historical", () => {
+    const selected = pickWindowRows(
+      [
+        {
+          locationId: "suan-ban",
+          date: new Date("2026-03-01T00:00:00.000Z"),
+          tempMaxC: 34,
+          tempMinC: 25,
+          humidityPct: 70,
+          windKph: 8,
+          rainMm: 0,
+          condition: "มีเมฆ",
+          vpdKpa: 1.2,
+          fetchedAt: new Date("2026-03-01T10:00:00.000Z"),
+        },
+      ],
+      {
+        now: new Date("2026-03-14T03:00:00.000Z"),
+        timezone: "Asia/Bangkok",
+        windowDays: 7,
+        includeHistoricalFallback: false,
+      },
+    );
+
+    expect(selected.windowRows).toHaveLength(0);
+    expect(selected.usedHistoricalFallback).toBe(false);
   });
 });

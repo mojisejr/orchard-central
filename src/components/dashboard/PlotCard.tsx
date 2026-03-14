@@ -19,7 +19,11 @@ export function PlotCard({ card }: PlotCardProps) {
 
       <div className="space-y-4">
         <PlotActivitySummary watering={card.watering} spraying={card.spraying} />
-        <PlotWeatherTable days={card.weatherDays} />
+        <PlotWeatherTable
+          days={card.weatherDays}
+          weatherStatus={card.weatherWindowStatus}
+          weatherNotice={card.weatherWindowNotice}
+        />
         <EvaporationGraph days={card.weatherDays} summary={card.drynessSummary} />
       </div>
     </article>

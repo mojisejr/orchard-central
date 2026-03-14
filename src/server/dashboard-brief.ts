@@ -4,52 +4,25 @@ import { getDb } from "@/src/db/client";
 import { activityLogs } from "@/src/db/schema";
 import {
   buildActivityInsight,
-  calculateVpdKpa,
   getEvaporationBand,
   summarizeDryness,
   type ActivityInsight,
   type WeatherInsightDay,
 } from "@/src/domain/dashboard-brief";
+import {
+  buildWeatherDiagnostics,
+  dedupeWeatherRows,
+  loadWeatherRowsWithFallback,
+  pickWindowRows,
+  runWeatherQueryManager,
+} from "@/src/server/weather/query-manager";
+import type {
+  DbReadStatus,
+  NormalizedWeatherRow,
+  WeatherDataStatus,
+} from "@/src/server/weather/contracts";
 
-type DbReadStatus = "ready" | "missing_env" | "db_auth_failed" | "db_query_failed";
-type WeatherDataStatus = DbReadStatus | "no_data" | "schema_mismatch";
-
-type RawWeatherRow = Record<string, unknown>;
-
-type WeatherDbLike = {
-  execute: (query: unknown) => Promise<unknown>;
-};
-
-type NormalizedWeatherRow = {
-  locationId: string | null;
-  date: Date;
-  tempMaxC: number | null;
-  tempMinC: number | null;
-  humidityPct: number | null;
-  windKph: number | null;
-  rainMm: number | null;
-  condition: string;
-  vpdKpa: number | null;
-  fetchedAt: Date | null;
-};
-
-type WeatherQueryCandidate = {
-  source: "weather_forecasts" | "weather_forecast";
-  query: string;
-};
-
-type WeatherLoadResult = {
-  status: DbReadStatus;
-  rows: RawWeatherRow[];
-  source: WeatherQueryCandidate["source"] | null;
-  hadQueryError: boolean;
-};
-
-type WeatherDiagnostics = {
-  source: WeatherQueryCandidate["source"] | null;
-  fetchedRowCount: number;
-  parsedRowCount: number;
-};
+export { buildWeatherDiagnostics, dedupeWeatherRows, loadWeatherRowsWithFallback };
 
 export const DASHBOARD_PLOTS = ["แปลงพันธุ์ไม้", "สวนบ้าน", "สวนล่าง", "สวนมะขาม"] as const;
 
@@ -127,6 +100,8 @@ export type PlotDashboardCard = {
   watering: ActivityInsight;
   spraying: ActivityInsight;
   weatherDays: WeatherInsightDay[];
+  weatherWindowStatus: WeatherDataStatus;
+  weatherWindowNotice: string | null;
   drynessSummary: string;
 };
 
@@ -148,21 +123,6 @@ function mapDbErrorToStatus(error: unknown): DbReadStatus {
   }
 
   return "db_query_failed";
-}
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return null;
 }
 
 function toDate(value: unknown) {
@@ -204,140 +164,19 @@ export function resolveCanonicalPlotName(rawValue: string | null | undefined) {
 function resolvePlotLocationId(plotName: string) {
   return PLOT_TO_LOCATION_ID[plotName as (typeof DASHBOARD_PLOTS)[number]] ?? resolveCanonicalLocationId(plotName);
 }
-
-function pickValue(row: RawWeatherRow, keys: string[]) {
-  for (const key of keys) {
-    if (key in row) {
-      return row[key];
-    }
-  }
-
-  return undefined;
-}
-
-function mapWeatherRow(row: RawWeatherRow): NormalizedWeatherRow | null {
-  const forecastDate = toDate(
-    pickValue(row, ["forecast_date", "date", "forecast_at", "forecast_datetime", "timestamp"]),
-  );
-
-  if (!forecastDate) {
-    return null;
-  }
-
-  const tempMaxC = toNumber(pickValue(row, ["tc_max", "temp_max_c", "max_temp_c", "temperature_max", "temp_max"]));
-  const tempMinC = toNumber(pickValue(row, ["tc_min", "temp_min_c", "min_temp_c", "temperature_min", "temp_min"]));
-  const tempMeanC =
-    toNumber(pickValue(row, ["temp_c", "temperature_c", "temperature"])) ??
-    (tempMaxC !== null && tempMinC !== null ? (tempMaxC + tempMinC) / 2 : null);
-  const humidityPct = toNumber(
-    pickValue(row, ["rh_percent", "humidity_pct", "humidity", "rh_pct", "relative_humidity"]),
-  );
-  const windKph = toNumber(pickValue(row, ["wind_kph", "wind_speed_kph", "wind", "wind_speed"]));
-  const rainMm = toNumber(pickValue(row, ["rain_mm", "precip_mm", "precipitation_mm", "rainfall_mm"]));
-  const condition =
-    (pickValue(row, ["condition", "weather", "weather_text", "summary"]) as string | undefined) ?? "ไม่ระบุ";
-  const fetchedAt = toDate(pickValue(row, ["fetched_at", "updated_at", "created_at"]));
-  const locationRaw =
-    (pickValue(row, ["location_id", "plot_slug", "plot_name", "plot", "zone_name", "garden_name"]) as
-      | string
-      | undefined) ?? null;
-
-  return {
-    locationId: resolveCanonicalLocationId(locationRaw),
-    date: forecastDate,
-    tempMaxC,
-    tempMinC,
-    humidityPct,
-    windKph,
-    rainMm,
-    condition,
-    vpdKpa: calculateVpdKpa(tempMeanC, humidityPct),
-    fetchedAt,
-  };
-}
-
-const WEATHER_QUERY_CANDIDATES: WeatherQueryCandidate[] = [
-  {
-    source: "weather_forecasts",
-    query:
-      "select * from weather_forecasts order by forecast_date asc, fetched_at desc nulls last limit 1200",
-  },
-  {
-    source: "weather_forecast",
-    query:
-      "select * from weather_forecast order by forecast_date asc, updated_at desc nulls last limit 1200",
-  },
-];
-
-function normalizeDbRows(result: unknown) {
-  if (Array.isArray(result)) {
-    return result as RawWeatherRow[];
-  }
-
-  if (typeof result === "object" && result !== null && "rows" in result) {
-    return (((result as { rows?: unknown }).rows ?? []) as RawWeatherRow[]);
-  }
-
-  return [] as RawWeatherRow[];
-}
-
-export async function loadWeatherRowsWithFallback(db: WeatherDbLike): Promise<WeatherLoadResult> {
-  let hadQueryError = false;
-  let lastErrorStatus: DbReadStatus | null = null;
-
-  for (const candidate of WEATHER_QUERY_CANDIDATES) {
-    try {
-      const result = await db.execute(sql.raw(candidate.query));
-      const rows = normalizeDbRows(result);
-
-      if (rows.length > 0) {
-        return {
-          status: "ready",
-          rows,
-          source: candidate.source,
-          hadQueryError,
-        };
-      }
-    } catch (error) {
-      hadQueryError = true;
-      lastErrorStatus = mapDbErrorToStatus(error);
-    }
-  }
-
-  if (lastErrorStatus) {
-    return {
-      status: lastErrorStatus,
-      rows: [],
-      source: null,
-      hadQueryError,
-    };
-  }
-
-  return {
-    status: "ready",
-    rows: [],
-    source: null,
-    hadQueryError,
-  };
-}
-
 async function loadRawWeatherRows() {
   const db = getDb();
 
   if (!db) {
-    return {
-      status: "missing_env" as DbReadStatus,
-      rows: [] as RawWeatherRow[],
-      source: null,
-      hadQueryError: false,
-    };
+    return null;
   }
 
-  return loadWeatherRowsWithFallback(db as unknown as WeatherDbLike);
-}
-
-function normalizeDay(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return runWeatherQueryManager(db as unknown as { execute: (query: unknown) => Promise<unknown> }, {
+    includeHistoricalFallback: false,
+    timezone: "Asia/Bangkok",
+    windowDays: 7,
+    canonicalizeLocationId: resolveCanonicalLocationId,
+  });
 }
 
 function formatDayLabel(date: Date) {
@@ -347,83 +186,18 @@ function formatDayLabel(date: Date) {
   return `${weekday} ${day}/${month}`;
 }
 
-function toDayKey(date: Date) {
-  const normalized = normalizeDay(date);
-  const yyyy = normalized.getFullYear();
-  const mm = String(normalized.getMonth() + 1).padStart(2, "0");
-  const dd = String(normalized.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-export function dedupeWeatherRows(rows: NormalizedWeatherRow[]) {
-  const deduped = new Map<string, NormalizedWeatherRow>();
-
-  for (const row of rows) {
-    const key = `${row.locationId ?? "global"}|${toDayKey(row.date)}`;
-    const existing = deduped.get(key);
-
-    if (!existing) {
-      deduped.set(key, row);
-      continue;
-    }
-
-    const existingTs = existing.fetchedAt?.getTime() ?? 0;
-    const candidateTs = row.fetchedAt?.getTime() ?? 0;
-
-    if (candidateTs >= existingTs) {
-      deduped.set(key, row);
-    }
-  }
-
-  return [...deduped.values()];
-}
-
-function parseWeatherRows(rows: RawWeatherRow[]) {
-  return rows
-    .map(mapWeatherRow)
-    .filter((row): row is NormalizedWeatherRow => row !== null);
-}
-
-export function buildWeatherDiagnostics(rows: RawWeatherRow[], parsedRows: NormalizedWeatherRow[], source: WeatherDiagnostics["source"]) {
-  return {
-    source,
-    fetchedRowCount: rows.length,
-    parsedRowCount: parsedRows.length,
-  } satisfies WeatherDiagnostics;
-}
-
-function mapWeatherDays(rows: NormalizedWeatherRow[], plotName: string): WeatherInsightDay[] {
+function mapWeatherDays(rows: NormalizedWeatherRow[], plotName: string, includeHistoricalFallback: boolean): WeatherInsightDay[] {
   const dedupedRows = dedupeWeatherRows(rows);
   const plotLocationId = resolvePlotLocationId(plotName);
   const globalRows = dedupedRows.filter((row) => row.locationId === null);
   const plotRows = dedupedRows.filter((row) => row.locationId === plotLocationId);
   const selectedRows = plotRows.length > 0 ? plotRows : globalRows;
 
-  const today = normalizeDay(new Date());
-  const sevenDaysLater = new Date(today);
-  sevenDaysLater.setDate(today.getDate() + 6);
-
-  const currentWindowRows = selectedRows.filter((row) => {
-    const rowDay = normalizeDay(row.date);
-    return rowDay >= today && rowDay <= sevenDaysLater;
+  const { windowRows } = pickWindowRows(selectedRows, {
+    includeHistoricalFallback,
+    timezone: "Asia/Bangkok",
+    windowDays: 7,
   });
-
-  const windowRows = currentWindowRows.length > 0 ? currentWindowRows : (() => {
-    if (selectedRows.length === 0) {
-      return [] as NormalizedWeatherRow[];
-    }
-
-    const latestDate = normalizeDay(
-      selectedRows.reduce((latest, row) => (row.date > latest ? row.date : latest), selectedRows[0]!.date),
-    );
-    const fallbackStart = new Date(latestDate);
-    fallbackStart.setDate(latestDate.getDate() - 6);
-
-    return selectedRows.filter((row) => {
-      const rowDay = normalizeDay(row.date);
-      return rowDay >= fallbackStart && rowDay <= latestDate;
-    });
-  })();
 
   return windowRows
     .sort((a, b) => a.date.getTime() - b.date.getTime())
@@ -442,48 +216,12 @@ function mapWeatherDays(rows: NormalizedWeatherRow[], plotName: string): Weather
     }));
 }
 
-function resolveWeatherStatus(result: WeatherLoadResult, diagnostics: WeatherDiagnostics): WeatherDataStatus {
-  if (result.status !== "ready") {
-    return result.status;
-  }
-
-  if (diagnostics.fetchedRowCount === 0) {
-    return "no_data";
-  }
-
-  if (diagnostics.parsedRowCount === 0) {
-    return "schema_mismatch";
-  }
-
-  return "ready";
-}
-
-function buildWeatherNotice(status: WeatherDataStatus, diagnostics: WeatherDiagnostics) {
-  if (status === "ready") {
-    return null;
-  }
-
-  if (status === "missing_env") {
-    return "ยังไม่ได้ตั้งค่า DATABASE_URL ทำให้ดึงข้อมูลพยากรณ์อากาศไม่ได้";
-  }
-
-  if (status === "db_auth_failed") {
-    return "เชื่อมต่อฐานข้อมูลพยากรณ์ไม่สำเร็จ: รหัสผ่านไม่ถูกต้อง (auth failed)";
-  }
-
-  if (status === "db_query_failed") {
-    return "ดึงข้อมูลพยากรณ์ล้มเหลวจาก query/database endpoint กรุณาตรวจสอบสิทธิ์และเครือข่าย";
-  }
-
-  if (status === "schema_mismatch") {
-    return `พบข้อมูลพยากรณ์ ${diagnostics.fetchedRowCount} แถว แต่ parse ไม่ผ่าน schema ปัจจุบัน (source=${diagnostics.source ?? "unknown"})`;
-  }
-
-  return "ยังไม่พบข้อมูลพยากรณ์ตั้งแต่วันนี้ในตาราง weather_forecasts/weather_forecast";
+function isDbReadStatus(status: WeatherDataStatus): status is DbReadStatus {
+  return status === "ready" || status === "missing_env" || status === "db_auth_failed" || status === "db_query_failed";
 }
 
 type LastActivityRecord = {
-  plotName: string;
+  plotName: (typeof DASHBOARD_PLOTS)[number];
   activityType: string;
   lastAt: Date;
 };
@@ -565,20 +303,22 @@ export async function listPlotDashboardCards(): Promise<PlotDashboardResult> {
     loadRawWeatherRows(),
   ]);
 
-  const status = [activityResult.status, weatherResult.status].find((value) => value !== "ready") ?? "ready";
-  const parsedWeatherRows = parseWeatherRows(weatherResult.rows);
-  const weatherDiagnostics = buildWeatherDiagnostics(weatherResult.rows, parsedWeatherRows, weatherResult.source);
-  const weatherStatus = resolveWeatherStatus(weatherResult, weatherDiagnostics);
-  const weatherNotice = buildWeatherNotice(weatherStatus, weatherDiagnostics);
+  const weatherStatus = weatherResult?.status ?? "missing_env";
+  const weatherNotice = weatherResult?.notice ?? "ยังไม่ได้ตั้งค่า DATABASE_URL ทำให้ดึงข้อมูลพยากรณ์อากาศไม่ได้";
+  const weatherRows = weatherResult?.dedupedRows ?? [];
+  const weatherDbStatus = isDbReadStatus(weatherStatus) ? weatherStatus : "ready";
+  const status = [activityResult.status, weatherDbStatus].find((value) => value !== "ready") ?? "ready";
 
   const cards = DASHBOARD_PLOTS.map((plotName) => {
-    const weatherDays = mapWeatherDays(parsedWeatherRows, plotName);
+    const weatherDays = mapWeatherDays(weatherRows, plotName, false);
 
     return {
       plotName,
       watering: buildActivityInsight("watering", getLatestFor(activityResult.records, plotName, "watering")),
       spraying: buildActivityInsight("spraying", getLatestFor(activityResult.records, plotName, "spraying")),
       weatherDays,
+      weatherWindowStatus: weatherStatus,
+      weatherWindowNotice: weatherNotice,
       drynessSummary: summarizeDryness(weatherDays),
     } satisfies PlotDashboardCard;
   });

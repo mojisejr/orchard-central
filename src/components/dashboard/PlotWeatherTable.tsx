@@ -1,7 +1,10 @@
 import type { WeatherInsightDay } from "@/src/domain/dashboard-brief";
+import type { WeatherDataStatus } from "@/src/server/weather/contracts";
 
 type PlotWeatherTableProps = {
   days: WeatherInsightDay[];
+  weatherStatus: WeatherDataStatus;
+  weatherNotice: string | null;
 };
 
 function formatTemp(max: number | null, min: number | null) {
@@ -16,17 +19,39 @@ function formatTemp(max: number | null, min: number | null) {
   return `${Math.round(max ?? min ?? 0)}°`;
 }
 
-export function PlotWeatherTable({ days }: PlotWeatherTableProps) {
+function resolveEmptyStateMessage(status: WeatherDataStatus, notice: string | null) {
+  if (status === "no_current_window") {
+    return "ยังไม่มีข้อมูลพยากรณ์ที่อยู่ในช่วงวันปัจจุบันถึงอีก 6 วัน";
+  }
+
+  if (status === "no_data") {
+    return "ยังไม่มีข้อมูลพยากรณ์ในฐานข้อมูล";
+  }
+
+  if (status === "schema_mismatch") {
+    return notice ?? "ข้อมูลพยากรณ์มีอยู่แต่รูปแบบไม่ตรง schema ปัจจุบัน";
+  }
+
+  if (status !== "ready") {
+    return notice ?? "ยังไม่สามารถดึงข้อมูลพยากรณ์จากฐานข้อมูลได้";
+  }
+
+  return "ยังไม่มีข้อมูล `weather_forecasts` สำหรับช่วง 7 วันข้างหน้า";
+}
+
+export function PlotWeatherTable({ days, weatherStatus, weatherNotice }: PlotWeatherTableProps) {
+  const emptyMessage = resolveEmptyStateMessage(weatherStatus, weatherNotice);
+
   return (
     <section>
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-foreground">🌤️ พยากรณ์ 7 วัน</p>
-        <p className="text-xs text-text-subtle">Rolling window ล่าสุด</p>
+        <p className="text-xs text-text-subtle">Current window (วันนี้ + 6 วัน)</p>
       </div>
 
       {days.length === 0 ? (
         <p className="mt-2 rounded-xl border border-border/50 bg-surface/50 p-3 text-xs text-text-subtle">
-          ยังไม่มีข้อมูล `weather_forecast` สำหรับช่วง 7 วันข้างหน้า
+          {emptyMessage}
         </p>
       ) : (
         <div className="mt-2 overflow-x-auto rounded-xl border border-border/50 bg-surface/50">
