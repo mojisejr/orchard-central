@@ -4,6 +4,10 @@ import { NextActionAlerts } from "@/src/components/dashboard/NextActionAlerts";
 import { PlotCard } from "@/src/components/dashboard/PlotCard";
 import { listPlotDashboardCards } from "@/src/server/dashboard-brief";
 
+function buildPlotAnchorId(index: number) {
+  return `plot-${index + 1}`;
+}
+
 function resolveDbNotice(statuses: string[]) {
   const dbStatus = statuses.find((status) => status !== "ready") ?? "ready";
 
@@ -31,6 +35,10 @@ export default async function HomePage() {
 
   const dbNotice = resolveDbNotice([logResult.status, pendingResult.status, plotResult.status]);
   const weatherNotice = plotResult.weatherNotice;
+  const plotSections = plotResult.cards.map((card, index) => ({
+    card,
+    anchorId: buildPlotAnchorId(index),
+  }));
 
   return (
     <main className="relative min-h-screen bg-background px-4 pb-6 pt-4 text-foreground">
@@ -52,18 +60,45 @@ export default async function HomePage() {
         )}
       </section>
 
-      <section className="mt-4 space-y-3">
-        {plotResult.cards.map((card) => (
-          <PlotCard key={card.plotName} card={card} />
-        ))}
-      </section>
-
       <section className="mt-4">
         <NextActionAlerts pendingActions={pendingResult.items} />
       </section>
 
+      <section className="sticky top-2 z-20 mt-4 rounded-card border border-border-subtle bg-surface-raised/95 p-3 backdrop-blur">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-text-subtle">Plot Navigator</p>
+          <p className="text-xs text-text-subtle">เลือกสวนเพื่อเลื่อนไปยัง Plot Brief ได้ทันที</p>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="flex min-w-max gap-2">
+            {plotSections.map(({ card, anchorId }) => (
+              <a
+                key={card.plotName}
+                href={`#${anchorId}`}
+                className="rounded-full border border-border-subtle bg-surface px-3 py-1.5 text-xs text-text-muted transition-colors hover:bg-hover hover:text-primary"
+              >
+                {card.plotName}
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-4 space-y-3">
+        {plotSections.map(({ card, anchorId }, index) => (
+          <PlotCard key={card.plotName} card={card} anchorId={anchorId} defaultOpen={index === 0} />
+        ))}
+      </section>
+
       <section className="mt-4">
-        <LiveLogTable recentLogs={logResult.items} />
+        <details className="rounded-card border border-border-subtle bg-surface-raised p-4">
+          <summary className="cursor-pointer list-none text-sm font-semibold uppercase tracking-wider text-text-muted [&::-webkit-details-marker]:hidden">
+            Live Log Table (ย่อ/ขยาย)
+          </summary>
+          <div className="mt-3">
+            <LiveLogTable recentLogs={logResult.items} />
+          </div>
+        </details>
       </section>
     </main>
   );
