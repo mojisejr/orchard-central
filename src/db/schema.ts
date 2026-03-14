@@ -84,3 +84,18 @@ export const weatherForecasts = pgTable("weather_forecast", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const plotProfiles = pgTable("plot_profiles", {
+  slug: varchar("slug").primaryKey(),
+  nameTh: varchar("name_th").notNull(),
+  lat: numeric("lat", { precision: 10, scale: 6 }),
+  lon: numeric("lon", { precision: 10, scale: 6 }),
+  stage: varchar("stage"),
+  soilType: varchar("soil_type"),
+  waterSource: varchar("water_source"),
+  sensitivityDrought: integer("sensitivity_drought"),
+  sensitivityFlood: integer("sensitivity_flood"),
+  criticalAsset: varchar("critical_asset"),
+  notes: text("notes"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
