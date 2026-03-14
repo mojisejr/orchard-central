@@ -306,7 +306,9 @@ export async function listPlotDashboardCards(): Promise<PlotDashboardResult> {
   ]);
 
   const weatherStatus = weatherResult?.status ?? "missing_env";
-  const weatherNotice = weatherResult?.notice ?? "ยังไม่ได้ตั้งค่า DATABASE_URL ทำให้ดึงข้อมูลพยากรณ์อากาศไม่ได้";
+  const weatherNotice =
+    weatherResult?.notice ??
+    (weatherStatus === "missing_env" ? "ยังไม่ได้ตั้งค่า DATABASE_URL ทำให้ดึงข้อมูลพยากรณ์อากาศไม่ได้" : null);
   const weatherRows = weatherResult?.dedupedRows ?? [];
   const weatherDbStatus = isDbReadStatus(weatherStatus) ? weatherStatus : "ready";
   const status = [activityResult.status, weatherDbStatus].find((value) => value !== "ready") ?? "ready";

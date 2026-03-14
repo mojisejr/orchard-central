@@ -556,31 +556,24 @@ export function resolveWeatherStatus(result: WeatherLoadResult, diagnostics: Wea
 }
 
 export function buildWeatherNotice(status: WeatherDataStatus, diagnostics: WeatherDiagnostics) {
-  if (status === "ready") {
-    return null;
+  switch (status) {
+    case "ready":
+      return null;
+    case "missing_env":
+      return "ยังไม่ได้ตั้งค่า DATABASE_URL ทำให้ดึงข้อมูลพยากรณ์อากาศไม่ได้";
+    case "db_auth_failed":
+      return "เชื่อมต่อฐานข้อมูลพยากรณ์ไม่สำเร็จ: รหัสผ่านไม่ถูกต้อง (auth failed)";
+    case "db_query_failed":
+      return "ดึงข้อมูลพยากรณ์ล้มเหลวจาก query/database endpoint กรุณาตรวจสอบสิทธิ์และเครือข่าย";
+    case "schema_mismatch":
+      return `พบข้อมูลพยากรณ์ ${diagnostics.fetchedRowCount} แถว แต่ parse ไม่ผ่าน schema ปัจจุบัน (source=${diagnostics.source ?? "unknown"})`;
+    case "no_current_window":
+      return "พบข้อมูลพยากรณ์ในระบบ แต่ไม่มีแถวที่อยู่ในช่วงวันปัจจุบันถึงอีก 6 วัน";
+    case "no_data":
+      return "ยังไม่พบข้อมูลพยากรณ์ในช่วง 7 วันจากวันปัจจุบัน";
+    default:
+      return "ยังไม่พบข้อมูลพยากรณ์ในช่วง 7 วันจากวันปัจจุบัน";
   }
-
-  if (status === "missing_env") {
-    return "ยังไม่ได้ตั้งค่า DATABASE_URL ทำให้ดึงข้อมูลพยากรณ์อากาศไม่ได้";
-  }
-
-  if (status === "db_auth_failed") {
-    return "เชื่อมต่อฐานข้อมูลพยากรณ์ไม่สำเร็จ: รหัสผ่านไม่ถูกต้อง (auth failed)";
-  }
-
-  if (status === "db_query_failed") {
-    return "ดึงข้อมูลพยากรณ์ล้มเหลวจาก query/database endpoint กรุณาตรวจสอบสิทธิ์และเครือข่าย";
-  }
-
-  if (status === "schema_mismatch") {
-    return `พบข้อมูลพยากรณ์ ${diagnostics.fetchedRowCount} แถว แต่ parse ไม่ผ่าน schema ปัจจุบัน (source=${diagnostics.source ?? "unknown"})`;
-  }
-
-  if (status === "no_current_window") {
-    return "พบข้อมูลพยากรณ์ในระบบ แต่ไม่มีแถวที่อยู่ในช่วงวันปัจจุบันถึงอีก 6 วัน";
-  }
-
-  return "ยังไม่พบข้อมูลพยากรณ์ในช่วง 7 วันจากวันปัจจุบัน";
 }
 
 export async function runWeatherQueryManager(
