@@ -33,6 +33,7 @@ describe("dashboard weather server pipeline", () => {
         humidityPct: 70,
         windKph: 8,
         rainMm: 0,
+        solarRadiationWm2: 450,
         condition: "มีเมฆ",
         vpdKpa: 1.2,
         fetchedAt: new Date("2026-03-13T10:00:00.000Z"),
@@ -45,6 +46,7 @@ describe("dashboard weather server pipeline", () => {
         humidityPct: 60,
         windKph: 12,
         rainMm: 0,
+        solarRadiationWm2: 620,
         condition: "แดดจัด",
         vpdKpa: 1.6,
         fetchedAt: new Date("2026-03-13T12:00:00.000Z"),
@@ -54,6 +56,7 @@ describe("dashboard weather server pipeline", () => {
     expect(deduped).toHaveLength(1);
     expect(deduped[0]?.condition).toBe("แดดจัด");
     expect(deduped[0]?.locationId).toBe("home-garden");
+    expect(deduped[0]?.solarRadiationWm2).toBe(620);
   });
 
   it("falls back to secondary weather table when primary returns empty rows", async () => {
@@ -67,6 +70,7 @@ describe("dashboard weather server pipeline", () => {
           tc_max: 35,
           tc_min: 25,
           rh_percent: 64,
+          swdown: 540,
           fetched_at: "2026-03-13T12:00:00.000Z",
         }],
       });
@@ -77,6 +81,7 @@ describe("dashboard weather server pipeline", () => {
     expect(result.status).toBe("ready");
     expect(result.rows).toHaveLength(1);
     expect(result.source).toBe("weather_forecast");
+    expect((result.rows[0] as { swdown?: number }).swdown).toBe(540);
   });
 
   it("surfaces diagnostics when fetched rows cannot be parsed", () => {
@@ -102,6 +107,7 @@ describe("dashboard weather server pipeline", () => {
           humidityPct: 70,
           windKph: 8,
           rainMm: 0,
+          solarRadiationWm2: null,
           condition: "มีเมฆ",
           vpdKpa: 1.2,
           fetchedAt: new Date("2026-03-01T10:00:00.000Z"),

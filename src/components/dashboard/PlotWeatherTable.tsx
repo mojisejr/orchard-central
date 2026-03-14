@@ -19,6 +19,14 @@ function formatTemp(max: number | null, min: number | null) {
   return `${Math.round(max ?? min ?? 0)}°`;
 }
 
+function formatSolar(solarRadiationWm2: number | null) {
+  if (solarRadiationWm2 === null) {
+    return "-";
+  }
+
+  return `${solarRadiationWm2.toFixed(1)} W/m2`;
+}
+
 function resolveEmptyStateMessage(status: WeatherDataStatus, notice: string | null) {
   if (status === "no_current_window") {
     return "ยังไม่มีข้อมูลพยากรณ์ที่อยู่ในช่วงวันปัจจุบันถึงอีก 6 วัน";
@@ -59,20 +67,20 @@ export function PlotWeatherTable({ days, weatherStatus, weatherNotice }: PlotWea
             <thead className="bg-surface-muted/70 text-text-subtle">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">วัน</th>
-                <th className="px-3 py-2 text-left font-medium">อากาศ</th>
                 <th className="px-3 py-2 text-left font-medium">อุณหภูมิ</th>
                 <th className="px-3 py-2 text-left font-medium">ฝน</th>
                 <th className="px-3 py-2 text-left font-medium">ลม</th>
+                <th className="px-3 py-2 text-left font-medium">แสงอาทิตย์</th>
               </tr>
             </thead>
             <tbody>
               {days.map((day) => (
                 <tr key={day.date.toISOString()} className="border-t border-border/40">
                   <td className="px-3 py-2 text-foreground">{day.dateLabel}</td>
-                  <td className="px-3 py-2 text-text-muted">{day.condition}</td>
                   <td className="px-3 py-2 text-text-muted">{formatTemp(day.tempMaxC, day.tempMinC)}</td>
                   <td className="px-3 py-2 text-text-muted">{day.rainMm !== null ? `${day.rainMm.toFixed(1)} mm` : "-"}</td>
                   <td className="px-3 py-2 text-text-muted">{day.windKph !== null ? `${day.windKph.toFixed(1)} km/h` : "-"}</td>
+                  <td className="px-3 py-2 text-text-muted">{formatSolar(day.solarRadiationWm2)}</td>
                 </tr>
               ))}
             </tbody>

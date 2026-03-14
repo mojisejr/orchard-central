@@ -4,6 +4,7 @@ import {
   buildWeatherDiagnostics,
   dedupeWeatherRows,
   loadWeatherRowsWithFallback,
+  mapWeatherRow,
   pickWindowRows,
   resolveWeatherStatus,
   runWeatherQueryManager,
@@ -20,6 +21,7 @@ function buildRow(partial: Partial<NormalizedWeatherRow>): NormalizedWeatherRow 
     humidityPct: 65,
     windKph: 10,
     rainMm: 0,
+    solarRadiationWm2: 420,
     condition: "แดดจัด",
     vpdKpa: 1.4,
     fetchedAt: new Date("2026-03-13T12:00:00.000Z"),
@@ -217,5 +219,20 @@ describe("weather query manager", () => {
     });
 
     expect(diagnostics.reasonCode).toBe("source_exhausted");
+  });
+
+  it("parses solar radiation from supported aliases", () => {
+    const fromSwdown = mapWeatherRow({
+      forecast_date: "2026-03-20",
+      swdown: 512.4,
+    });
+
+    const fromShortwave = mapWeatherRow({
+      forecast_date: "2026-03-20",
+      shortwave_radiation: "468.2",
+    });
+
+    expect(fromSwdown?.solarRadiationWm2).toBe(512.4);
+    expect(fromShortwave?.solarRadiationWm2).toBe(468.2);
   });
 });

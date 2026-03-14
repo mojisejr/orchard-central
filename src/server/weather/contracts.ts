@@ -26,6 +26,7 @@ export type NormalizedWeatherRow = {
   humidityPct: number | null;
   windKph: number | null;
   rainMm: number | null;
+  solarRadiationWm2: number | null;
   condition: string;
   vpdKpa: number | null;
   fetchedAt: Date | null;

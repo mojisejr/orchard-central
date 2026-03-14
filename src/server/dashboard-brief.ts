@@ -212,6 +212,7 @@ function mapWeatherDays(rows: NormalizedWeatherRow[], plotName: string, includeH
       tempMinC: row.tempMinC,
       rainMm: row.rainMm,
       windKph: row.windKph,
+      solarRadiationWm2: row.solarRadiationWm2,
       humidityPct: row.humidityPct,
       vpdKpa: row.vpdKpa,
       evaporationBand: getEvaporationBand(row.vpdKpa, row.windKph),

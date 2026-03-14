@@ -21,6 +21,7 @@ export type WeatherInsightDay = {
   tempMinC: number | null;
   rainMm: number | null;
   windKph: number | null;
+  solarRadiationWm2: number | null;
   humidityPct: number | null;
   vpdKpa: number | null;
   evaporationBand: "slow" | "medium" | "fast" | "very-fast";

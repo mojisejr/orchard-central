@@ -264,6 +264,16 @@ export function mapWeatherRow(
   );
   const windKph = toNumber(pickValue(row, ["wind_kph", "wind_speed_kph", "wind", "wind_speed"]));
   const rainMm = toNumber(pickValue(row, ["rain_mm", "precip_mm", "precipitation_mm", "rainfall_mm"]));
+  const solarRadiationWm2 = toNumber(
+    pickValue(row, [
+      "swdown",
+      "solar_radiation",
+      "shortwave_radiation",
+      "solar_wm2",
+      "solar_w_m2",
+      "sunlight_wm2",
+    ]),
+  );
   const condition =
     (pickValue(row, ["condition", "weather", "weather_text", "summary"]) as string | undefined) ?? "ไม่ระบุ";
   const fetchedAt = toDate(pickValue(row, ["fetched_at", "updated_at", "created_at"]));
@@ -280,6 +290,7 @@ export function mapWeatherRow(
     humidityPct,
     windKph,
     rainMm,
+    solarRadiationWm2,
     condition,
     vpdKpa: calculateVpdKpa(tempMeanC, humidityPct),
     fetchedAt,
