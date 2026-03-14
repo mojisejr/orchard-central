@@ -26,7 +26,7 @@ function resolveDbNotice(statuses: string[]) {
   return null;
 }
 
-function groupLogsByPlot(recentLogs: ActivityLogListItem[], plotNames: string[]) {
+export function groupLogsByPlot(recentLogs: ActivityLogListItem[], plotNames: string[]) {
   const grouped = new Map<string, ActivityLogListItem[]>();
 
   for (const plotName of plotNames) {
