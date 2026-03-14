@@ -27,11 +27,11 @@ export default function RootLayout({
   return (
     <html lang="th">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} bg-app text-primary antialiased min-h-screen text-[length:var(--text-base)] pb-[var(--size-nav-height)] md:pb-0`}
+        className={`${geistSans.variable} ${geistMono.variable} bg-app text-primary antialiased min-h-screen text-[length:var(--text-base)] pb-[var(--size-nav-height)] md:h-dvh md:overflow-hidden md:pb-0`}
       >
-        <div className="flex min-h-screen w-full relative">
+        <div className="relative flex min-h-screen w-full md:h-dvh">
           <Sidebar />
-          <main className="flex-1 min-w-0 flex flex-col">
+          <main className="flex-1 min-w-0 flex flex-col md:h-dvh md:overflow-y-auto">
             <div className="mx-auto w-full max-w-5xl flex-1 flex flex-col px-4 pb-20 md:pb-8 pt-4 md:pt-8 safe-bottom">
               {children}
             </div>

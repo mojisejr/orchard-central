@@ -14,7 +14,9 @@ export function Sidebar() {
   };
 
   return (
-    <aside className={`hidden md:flex flex-col border-r border-border-subtle bg-surface min-h-screen sticky top-0 left-0 transition-all duration-300 ${isExpanded ? "w-64" : "w-20"}`}>
+    <aside
+      className={`hidden md:flex md:h-dvh md:flex-col border-r border-border-subtle bg-surface transition-all duration-300 ${isExpanded ? "w-64" : "w-20"}`}
+    >
       <div className="flex h-16 items-center justify-between px-4 border-b border-border-subtle">
         <Link href="/" className={`flex items-center gap-2 font-bold text-lg tracking-tight hover:opacity-80 overflow-hidden ${!isExpanded && "hidden"}`}>
           <Sprout className="h-6 w-6 text-primary shrink-0" />
