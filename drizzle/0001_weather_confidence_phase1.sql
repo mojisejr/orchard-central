@@ -18,9 +18,12 @@ ALTER TABLE IF EXISTS weather_forecasts
 ALTER TABLE IF EXISTS weather_forecasts
   ADD COLUMN IF NOT EXISTS ingest_key text;
 
+-- PostgREST `on_conflict=ingest_key` requires a directly inferable unique target.
+-- A partial unique index is not inferred here, so use a full unique index.
+DROP INDEX IF EXISTS ux_weather_forecasts_ingest_key;
+
 CREATE UNIQUE INDEX IF NOT EXISTS ux_weather_forecasts_ingest_key
-  ON weather_forecasts (ingest_key)
-  WHERE ingest_key IS NOT NULL;
+  ON weather_forecasts (ingest_key);
 
 CREATE INDEX IF NOT EXISTS idx_weather_forecasts_location_date_fetch
   ON weather_forecasts (location_id, forecast_date, fetched_at DESC);

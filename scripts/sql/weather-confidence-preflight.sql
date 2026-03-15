@@ -11,6 +11,7 @@ ORDER BY ordinal_position;
 SELECT
   i.relname AS index_name,
   ix.indisunique AS is_unique,
+  pg_get_expr(ix.indpred, ix.indrelid) AS index_predicate,
   pg_get_indexdef(ix.indexrelid) AS index_def
 FROM pg_class t
 JOIN pg_index ix ON t.oid = ix.indrelid
