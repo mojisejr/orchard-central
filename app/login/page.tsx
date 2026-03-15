@@ -3,9 +3,13 @@
 import { useActionState } from "react";
 
 import {
-  initialLoginActionState,
+  type LoginActionState,
   loginWithPasscodeAction,
 } from "@/app/auth-actions";
+
+const initialLoginActionState: LoginActionState = {
+  error: null,
+};
 
 export default function LoginPage() {
   const [state, formAction, isPending] = useActionState(
