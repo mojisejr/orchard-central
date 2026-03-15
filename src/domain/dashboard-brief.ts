@@ -25,6 +25,13 @@ export type WeatherInsightDay = {
   humidityPct: number | null;
   vpdKpa: number | null;
   evaporationBand: "slow" | "medium" | "fast" | "very-fast";
+  deltaMmRun: number | null;
+  volatility3Run: number | null;
+  flipFlag: boolean;
+  trend3Run: "up" | "down" | "flat" | "insufficient";
+  rainConfidencePct: number;
+  confidenceBand: "high" | "medium" | "low" | "insufficient";
+  confidenceRationale: string;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;

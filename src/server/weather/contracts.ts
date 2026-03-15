@@ -6,6 +6,20 @@ export type WeatherSource = "weather_forecasts" | "weather_forecast";
 
 export type WeatherQueryMode = "current_window" | "historical";
 
+export type WeatherTrend3Run = "up" | "down" | "flat" | "insufficient";
+
+export type WeatherConfidenceBand = "high" | "medium" | "low" | "insufficient";
+
+export type WeatherDriftMetrics = {
+  deltaMmRun: number | null;
+  volatility3Run: number | null;
+  flipFlag: boolean;
+  trend3Run: WeatherTrend3Run;
+  rainConfidencePct: number;
+  confidenceBand: WeatherConfidenceBand;
+  confidenceRationale: string;
+};
+
 export type WeatherDiagnosticsReason =
   | "ready"
   | "missing_env"

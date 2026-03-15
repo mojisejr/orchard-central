@@ -10,12 +10,15 @@ import {
   type WeatherInsightDay,
 } from "@/src/domain/dashboard-brief";
 import {
+  buildDriftMetricsFromHistory,
   buildWeatherDiagnostics,
   dedupeWeatherRows,
   forDashboardWeatherQuery,
+  groupWeatherRowsByLocationDay,
   loadWeatherRowsWithFallback,
   pickWindowRows,
   runWeatherQueryManager,
+  toDayKeyInTimezone,
 } from "@/src/server/weather/query-manager";
 import type {
   DbReadStatus,
@@ -200,9 +203,14 @@ function formatDayLabel(date: Date) {
 function mapWeatherDays(rows: NormalizedWeatherRow[], plotName: string, includeHistoricalFallback: boolean): WeatherInsightDay[] {
   const dedupedRows = dedupeWeatherRows(rows);
   const plotLocationId = resolvePlotLocationId(plotName);
-  const globalRows = dedupedRows.filter((row) => row.locationId === null);
-  const plotRows = dedupedRows.filter((row) => row.locationId === plotLocationId);
-  const selectedRows = plotRows.length > 0 ? plotRows : globalRows;
+  const globalRows = rows.filter((row) => row.locationId === null);
+  const plotRows = rows.filter((row) => row.locationId === plotLocationId);
+  const scopedHistoryRows = plotRows.length > 0 ? plotRows : globalRows;
+  const groupedHistory = groupWeatherRowsByLocationDay(scopedHistoryRows, "Asia/Bangkok");
+
+  const globalDedupedRows = dedupedRows.filter((row) => row.locationId === null);
+  const plotDedupedRows = dedupedRows.filter((row) => row.locationId === plotLocationId);
+  const selectedRows = plotDedupedRows.length > 0 ? plotDedupedRows : globalDedupedRows;
 
   const { windowRows } = pickWindowRows(selectedRows, {
     includeHistoricalFallback,
@@ -214,6 +222,9 @@ function mapWeatherDays(rows: NormalizedWeatherRow[], plotName: string, includeH
     .sort((a, b) => a.date.getTime() - b.date.getTime())
     .slice(0, 7)
     .map((row) => ({
+      ...buildDriftMetricsFromHistory(
+        groupedHistory.get(`${row.locationId ?? "global"}|${toDayKeyInTimezone(row.date, "Asia/Bangkok")}`) ?? [row],
+      ),
       date: row.date,
       dateLabel: formatDayLabel(row.date),
       condition: row.condition,
@@ -319,7 +330,7 @@ export async function listPlotDashboardCards(): Promise<PlotDashboardResult> {
   const weatherNotice =
     weatherResult?.notice ??
     (weatherStatus === "missing_env" ? "ยังไม่ได้ตั้งค่า DATABASE_URL ทำให้ดึงข้อมูลพยากรณ์อากาศไม่ได้" : null);
-  const weatherRows = weatherResult?.dedupedRows ?? [];
+  const weatherRows = weatherResult?.parsedRows ?? [];
   const weatherDbStatus = isDbReadStatus(weatherStatus) ? weatherStatus : "ready";
   const status = [activityResult.status, weatherDbStatus].find((value) => value !== "ready") ?? "ready";
 

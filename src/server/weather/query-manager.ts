@@ -5,16 +5,19 @@ import type {
   DbReadStatus,
   NormalizedWeatherRow,
   RawWeatherRow,
+  WeatherConfidenceBand,
   WeatherDataStatus,
   WeatherDbLike,
   WeatherDiagnostics,
   WeatherDiagnosticsReason,
+  WeatherDriftMetrics,
   WeatherLoadResult,
   WeatherQueryCandidate,
   WeatherQueryManagerOptions,
   WeatherQueryMode,
   WeatherQueryManagerResult,
   WeatherSource,
+  WeatherTrend3Run,
   WeatherWindowQuery,
   WeatherWindowSelection,
 } from "@/src/server/weather/contracts";
@@ -67,6 +70,71 @@ function toNumber(value: unknown) {
   }
 
   return null;
+}
+
+function round1(value: number) {
+  return Number(value.toFixed(1));
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function resolveSnapshotTime(row: NormalizedWeatherRow) {
+  return row.fetchedAt?.getTime() ?? row.date.getTime();
+}
+
+function standardDeviation(values: number[]) {
+  if (values.length === 0) {
+    return 0;
+  }
+
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+  return Math.sqrt(variance);
+}
+
+function resolveTrend3Run(values: number[]): WeatherTrend3Run {
+  if (values.length < 3) {
+    return "insufficient";
+  }
+
+  const latest = values[0] ?? 0;
+  const prev = values[1] ?? 0;
+  const older = values[2] ?? 0;
+  const slopeA = latest - prev;
+  const slopeB = prev - older;
+
+  if (Math.abs(slopeA) < 0.5 && Math.abs(slopeB) < 0.5) {
+    return "flat";
+  }
+
+  const avgSlope = (slopeA + slopeB) / 2;
+  if (avgSlope > 0.7) {
+    return "up";
+  }
+
+  if (avgSlope < -0.7) {
+    return "down";
+  }
+
+  return "flat";
+}
+
+function resolveConfidenceBand(score: number, runCount: number): WeatherConfidenceBand {
+  if (runCount < 2) {
+    return "insufficient";
+  }
+
+  if (score >= 75) {
+    return "high";
+  }
+
+  if (score >= 50) {
+    return "medium";
+  }
+
+  return "low";
 }
 
 function toDate(value: unknown) {
@@ -327,6 +395,79 @@ export function dedupeWeatherRows(rows: NormalizedWeatherRow[], timezone = DEFAU
   }
 
   return [...deduped.values()];
+}
+
+export function groupWeatherRowsByLocationDay(rows: NormalizedWeatherRow[], timezone = DEFAULT_TIMEZONE) {
+  const grouped = new Map<string, NormalizedWeatherRow[]>();
+
+  for (const row of rows) {
+    const key = `${row.locationId ?? "global"}|${toDayKeyInTimezone(row.date, timezone)}`;
+    const existing = grouped.get(key) ?? [];
+    existing.push(row);
+    grouped.set(key, existing);
+  }
+
+  for (const [key, groupedRows] of grouped.entries()) {
+    grouped.set(
+      key,
+      [...groupedRows].sort((a, b) => resolveSnapshotTime(b) - resolveSnapshotTime(a)),
+    );
+  }
+
+  return grouped;
+}
+
+export function buildDriftMetricsFromHistory(rowsForSameDay: NormalizedWeatherRow[]): WeatherDriftMetrics {
+  const ordered = [...rowsForSameDay].sort((a, b) => resolveSnapshotTime(b) - resolveSnapshotTime(a));
+  const latest3 = ordered.slice(0, 3);
+  const rainSeries = latest3.map((row) => row.rainMm ?? 0);
+  const latest = rainSeries[0] ?? 0;
+  const previous = rainSeries[1] ?? latest;
+  const deltaMm = latest3.length >= 2 ? latest - previous : 0;
+  const volatility = latest3.length >= 2 ? standardDeviation(rainSeries) : 0;
+  const trend3Run = resolveTrend3Run(rainSeries);
+
+  let flipFlag = false;
+  if (rainSeries.length >= 3) {
+    const slopeA = (rainSeries[0] ?? 0) - (rainSeries[1] ?? 0);
+    const slopeB = (rainSeries[1] ?? 0) - (rainSeries[2] ?? 0);
+    flipFlag = slopeA * slopeB < 0 && Math.abs(slopeA) >= 0.5 && Math.abs(slopeB) >= 0.5;
+  }
+
+  const penaltyDelta = Math.min(35, Math.abs(deltaMm) * 3.5);
+  const penaltyVolatility = Math.min(25, volatility * 4);
+  const penaltyFlip = flipFlag ? 15 : 0;
+  const rainBoost = latest >= 5 ? 8 : latest >= 1 ? 4 : 0;
+  const samplePenalty = latest3.length < 2 ? 20 : 0;
+  const score = round1(clamp(75 - penaltyDelta - penaltyVolatility - penaltyFlip - samplePenalty + rainBoost, 0, 100));
+  const confidenceBand = resolveConfidenceBand(score, latest3.length);
+
+  const reasons: string[] = [];
+  if (latest3.length < 2) {
+    reasons.push("ประวัติ run ยังน้อย");
+  }
+  if (flipFlag) {
+    reasons.push("แนวโน้มสลับทิศทาง");
+  }
+  if (Math.abs(deltaMm) >= 2) {
+    reasons.push(`delta ล่าสุด ${round1(deltaMm)} mm`);
+  }
+  if (volatility >= 2) {
+    reasons.push(`volatility ${round1(volatility)} mm`);
+  }
+  if (reasons.length === 0) {
+    reasons.push("แนวโน้มค่อนข้างคงที่");
+  }
+
+  return {
+    deltaMmRun: round1(deltaMm),
+    volatility3Run: round1(volatility),
+    flipFlag,
+    trend3Run,
+    rainConfidencePct: score,
+    confidenceBand,
+    confidenceRationale: reasons.join(" | "),
+  };
 }
 
 function buildWeatherQueryCandidates(intent: ResolvedWeatherQuery): WeatherQueryCandidateWithPurpose[] {

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  buildDriftMetricsFromHistory,
   buildWeatherDiagnostics,
   dedupeWeatherRows,
+  groupWeatherRowsByLocationDay,
   loadWeatherRowsWithFallback,
   mapWeatherRow,
   pickWindowRows,
@@ -234,5 +236,42 @@ describe("weather query manager", () => {
 
     expect(fromSwdown?.solarRadiationWm2).toBe(512.4);
     expect(fromShortwave?.solarRadiationWm2).toBe(468.2);
+  });
+
+  it("builds bounded confidence metrics from run history", () => {
+    const metrics = buildDriftMetricsFromHistory([
+      buildRow({ rainMm: 8, fetchedAt: new Date("2026-03-13T12:00:00.000Z") }),
+      buildRow({ rainMm: 6, fetchedAt: new Date("2026-03-13T08:00:00.000Z") }),
+      buildRow({ rainMm: 4, fetchedAt: new Date("2026-03-13T04:00:00.000Z") }),
+    ]);
+
+    expect(metrics.rainConfidencePct).toBeGreaterThanOrEqual(0);
+    expect(metrics.rainConfidencePct).toBeLessThanOrEqual(100);
+    expect(metrics.trend3Run).toBe("up");
+    expect(metrics.confidenceBand).toBe("medium");
+  });
+
+  it("flags trend flips when direction changes across last 3 runs", () => {
+    const metrics = buildDriftMetricsFromHistory([
+      buildRow({ rainMm: 1, fetchedAt: new Date("2026-03-13T12:00:00.000Z") }),
+      buildRow({ rainMm: 5, fetchedAt: new Date("2026-03-13T08:00:00.000Z") }),
+      buildRow({ rainMm: 2, fetchedAt: new Date("2026-03-13T04:00:00.000Z") }),
+    ]);
+
+    expect(metrics.flipFlag).toBe(true);
+    expect(metrics.confidenceBand).toBe("low");
+  });
+
+  it("groups rows by location and day with latest run first", () => {
+    const grouped = groupWeatherRowsByLocationDay([
+      buildRow({ fetchedAt: new Date("2026-03-13T08:00:00.000Z") }),
+      buildRow({ fetchedAt: new Date("2026-03-13T12:00:00.000Z") }),
+    ]);
+
+    const key = "suan-ban|2026-03-14";
+    const history = grouped.get(key) ?? [];
+
+    expect(history).toHaveLength(2);
+    expect(history[0]?.fetchedAt?.toISOString()).toBe("2026-03-13T12:00:00.000Z");
   });
 });
