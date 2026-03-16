@@ -1,11 +1,12 @@
 "use server";
 
-import { and, desc, eq, ilike, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getDb } from "@/src/db/client";
 import { activityLogs, recipeApplications, sprayingRecipes } from "@/src/db/schema";
+import { normalizeRecentActivityLogQuery, type ListRecentActivityLogsParams } from "@/src/domain/activity-log-query";
 import { buildFormulaBasedMetadata, formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
 import { buildNextActionPayload } from "@/src/domain/next-action";
 import { markNextActionDone, parsePendingNextActionPayload, snoozeNextAction } from "@/src/domain/pending-next-action";
@@ -49,6 +50,7 @@ export type PendingNextActionListItem = {
   nextAction: unknown;
   createdAt: Date;
 };
+
 
 const activityTypeSchema = z.enum(["spraying", "fertilizing", "watering", "monitoring", "pruning", "other"]);
 
@@ -196,7 +198,7 @@ export async function listSprayingRecipes(search?: string) {
   }
 }
 
-export async function listRecentActivityLogs() {
+export async function listRecentActivityLogs(params: ListRecentActivityLogsParams = {}) {
   const db = getDb();
 
   if (!db) {
@@ -207,7 +209,22 @@ export async function listRecentActivityLogs() {
   }
 
   try {
-    const items = await db
+    const normalized = normalizeRecentActivityLogQuery(params);
+    const filters = [];
+
+    if (normalized.plotName) {
+      filters.push(ilike(activityLogs.plotName, `%${normalized.plotName}%`));
+    }
+
+    if (normalized.dateStart) {
+      filters.push(gte(activityLogs.createdAt, normalized.dateStart));
+    }
+
+    if (normalized.dateEnd) {
+      filters.push(lte(activityLogs.createdAt, normalized.dateEnd));
+    }
+
+    const baseQuery = db
       .select({
         id: activityLogs.id,
         activityType: activityLogs.activityType,
@@ -218,9 +235,13 @@ export async function listRecentActivityLogs() {
         nextAction: activityLogs.nextAction,
         createdAt: activityLogs.createdAt,
       })
-      .from(activityLogs)
-      .orderBy(desc(activityLogs.createdAt))
-      .limit(20);
+      .from(activityLogs);
+    const orderByCreatedAt = normalized.sort === "asc" ? asc(activityLogs.createdAt) : desc(activityLogs.createdAt);
+
+    const items =
+      filters.length > 0
+        ? await baseQuery.where(and(...filters)).orderBy(orderByCreatedAt).limit(normalized.limit)
+        : await baseQuery.orderBy(orderByCreatedAt).limit(normalized.limit);
 
     return {
       items,
