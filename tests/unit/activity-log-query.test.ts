@@ -99,10 +99,18 @@ describe("recent activity log query contract", () => {
     expect(normalized.limit).toBe(100);
     expect(normalized.dateStart).not.toBeNull();
     expect(normalized.dateEnd).not.toBeNull();
-    expect(normalized.dateStart?.getHours()).toBe(0);
-    expect(normalized.dateStart?.getMinutes()).toBe(0);
-    expect(normalized.dateEnd?.getHours()).toBe(23);
-    expect(normalized.dateEnd?.getMinutes()).toBe(59);
+    expect(normalized.dateStart?.toISOString()).toBe("2026-03-09T17:00:00.000Z");
+    expect(normalized.dateEnd?.toISOString()).toBe("2026-03-12T16:59:59.999Z");
+  });
+
+  it("normalizes inverted date ranges by swapping boundaries", () => {
+    const normalized = normalizeRecentActivityLogQuery({
+      dateStart: "2026-03-12",
+      dateEnd: "2026-03-10",
+    });
+
+    expect(normalized.dateStart?.toISOString()).toBe("2026-03-09T17:00:00.000Z");
+    expect(normalized.dateEnd?.toISOString()).toBe("2026-03-12T16:59:59.999Z");
   });
 
   it("keeps backward-compatible behavior when no params are provided", async () => {
