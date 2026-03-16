@@ -10,6 +10,11 @@ import {
   type WeatherInsightDay,
 } from "@/src/domain/dashboard-brief";
 import {
+  ACCEPTED_ACTIVITY_PLOT_NAMES,
+  DASHBOARD_PLOTS,
+  resolveCanonicalPlotName,
+} from "@/src/domain/plot-aliases";
+import {
   buildDriftMetricsFromHistory,
   buildWeatherDiagnostics,
   dedupeWeatherRows,
@@ -28,50 +33,13 @@ import type {
 
 export { buildWeatherDiagnostics, dedupeWeatherRows, loadWeatherRowsWithFallback };
 
-export const DASHBOARD_PLOTS = ["สวนบ้าน", "สวนล่าง", "สวนมะขาม"] as const;
-
 const PLOT_TO_LOCATION_ID: Record<(typeof DASHBOARD_PLOTS)[number], string> = {
   สวนบ้าน: "suan-ban",
   สวนล่าง: "suan-lang",
   สวนมะขาม: "suan-makham",
 };
 
-const PLOT_NAME_ALIASES: Record<(typeof DASHBOARD_PLOTS)[number], string[]> = {
-  สวนบ้าน: [
-    "สวนบ้าน",
-    "suan-ban",
-    "suan_ban",
-    "home-garden",
-    "home_garden",
-    "แปลงพันธุ์ไม้",
-    "praeng_phun",
-    "praeng-phun",
-    "pang-phan-mai",
-    "pang_phan_mai",
-    "plant-variety-plot",
-    "plant_variety_plot",
-    "nursery",
-  ],
-  สวนล่าง: ["สวนล่าง", "suan-lang", "suan_lang", "lower-garden", "lower_garden"],
-  สวนมะขาม: ["สวนมะขาม", "suan-makham", "suan_makham", "tamarind-garden", "tamarind_garden"],
-};
-
-const PLOT_TOKEN_TO_DISPLAY_NAME = new Map<string, (typeof DASHBOARD_PLOTS)[number]>();
-
-for (const [displayName, aliases] of Object.entries(PLOT_NAME_ALIASES) as Array<[(typeof DASHBOARD_PLOTS)[number], string[]]>) {
-  PLOT_TOKEN_TO_DISPLAY_NAME.set(normalizeLocationToken(displayName), displayName);
-  for (const alias of aliases) {
-    PLOT_TOKEN_TO_DISPLAY_NAME.set(normalizeLocationToken(alias), displayName);
-  }
-}
-
-const ACCEPTED_ACTIVITY_PLOT_NAMES = Array.from(
-  new Set(
-    Object.values(PLOT_NAME_ALIASES)
-      .flat()
-      .concat([...DASHBOARD_PLOTS]),
-  ),
-);
+export { DASHBOARD_PLOTS, resolveCanonicalPlotName };
 
 const LOCATION_ALIASES: Record<string, string[]> = {
   "suan-ban": [
@@ -164,14 +132,6 @@ export function resolveCanonicalLocationId(rawValue: string | null | undefined) 
 
   const token = normalizeLocationToken(rawValue);
   return LOCATION_ALIAS_TO_CANONICAL.get(token) ?? token;
-}
-
-export function resolveCanonicalPlotName(rawValue: string | null | undefined) {
-  if (!rawValue || !rawValue.trim()) {
-    return null;
-  }
-
-  return PLOT_TOKEN_TO_DISPLAY_NAME.get(normalizeLocationToken(rawValue)) ?? null;
 }
 
 function resolvePlotLocationId(plotName: string) {

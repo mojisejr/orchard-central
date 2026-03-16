@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -9,6 +9,7 @@ import { activityLogs, recipeApplications, sprayingRecipes } from "@/src/db/sche
 import { normalizeRecentActivityLogQuery, type ListRecentActivityLogsParams } from "@/src/domain/activity-log-query";
 import { buildFormulaBasedMetadata, formulaSchema, scaleFormulaByVolume } from "@/src/domain/formula";
 import { buildNextActionPayload } from "@/src/domain/next-action";
+import { resolvePlotNameAliases } from "@/src/domain/plot-aliases";
 import { markNextActionDone, parsePendingNextActionPayload, snoozeNextAction } from "@/src/domain/pending-next-action";
 import { mapChemicalsToFormulaIngredients, type ParsedIngredientInput } from "@/src/domain/recipe";
 
@@ -213,7 +214,14 @@ export async function listRecentActivityLogs(params: ListRecentActivityLogsParam
     const filters = [];
 
     if (normalized.plotName) {
-      filters.push(ilike(activityLogs.plotName, `%${normalized.plotName}%`));
+      const acceptedPlotNames = resolvePlotNameAliases(normalized.plotName);
+
+      if (acceptedPlotNames) {
+        filters.push(inArray(activityLogs.plotName, acceptedPlotNames));
+      } else {
+        // Keep compatibility for unknown free-text values while canonical plots use exact alias matching.
+        filters.push(ilike(activityLogs.plotName, `%${normalized.plotName}%`));
+      }
     }
 
     if (normalized.dateStart) {
