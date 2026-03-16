@@ -8,6 +8,7 @@ export type ActivityInsight = {
   dateLabel: string;
   daysSince: number | null;
   daysSinceLabel: string;
+  activityDateSummary: string;
   tone: ActivityTone;
   icon: "✅" | "⚠️" | "🚨" | "•";
   hint: string;
@@ -81,6 +82,17 @@ export function formatElapsedDays(days: number | null) {
   }
 
   return `${days} วันที่แล้ว`;
+}
+
+export function formatActivityDateSummary(lastAt: Date | null, now = new Date()) {
+  const dateLabel = formatDateDmy(lastAt);
+  const daysSinceLabel = formatElapsedDays(getElapsedDays(lastAt, now));
+
+  return {
+    dateLabel,
+    daysSinceLabel,
+    activityDateSummary: `${dateLabel} • ${daysSinceLabel}`,
+  };
 }
 
 export function calculateVpdKpa(tempC: number | null, humidityPct: number | null) {
@@ -191,13 +203,15 @@ function buildHint(kind: ActivityKind, tone: ActivityTone) {
 export function buildActivityInsight(kind: ActivityKind, lastAt: Date | null, now = new Date()): ActivityInsight {
   const daysSince = getElapsedDays(lastAt, now);
   const tone = resolveActivityTone(kind, daysSince);
+  const dateSummary = formatActivityDateSummary(lastAt, now);
 
   return {
     kind,
     lastAt,
-    dateLabel: formatDateDmy(lastAt),
+    dateLabel: dateSummary.dateLabel,
     daysSince,
-    daysSinceLabel: formatElapsedDays(daysSince),
+    daysSinceLabel: dateSummary.daysSinceLabel,
+    activityDateSummary: dateSummary.activityDateSummary,
     tone,
     icon: toneToIcon(tone),
     hint: buildHint(kind, tone),

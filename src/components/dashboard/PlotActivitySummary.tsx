@@ -18,9 +18,8 @@ function ActivityLine({ label, insight }: { label: string; insight: ActivityInsi
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-foreground">{label}</p>
-          <p className="mt-1 text-sm text-text-muted">
-            {insight.dateLabel} ({insight.daysSinceLabel})
-          </p>
+          <p className="mt-1 text-sm text-text-muted">วันที่: {insight.dateLabel}</p>
+          <p className="text-xs text-text-subtle">ผ่านมา: {insight.daysSinceLabel}</p>
         </div>
         <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${toneStyles[insight.tone]}`}>
           {insight.icon}

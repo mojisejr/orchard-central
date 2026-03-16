@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildActivityInsight,
   calculateVpdKpa,
+  formatActivityDateSummary,
   formatDateDmy,
+  formatElapsedDays,
   getElapsedDays,
   getEvaporationBand,
 } from "@/src/domain/dashboard-brief";
@@ -18,6 +20,35 @@ describe("dashboard brief domain", () => {
     const to = new Date("2026-03-13T07:00:00+07:00");
 
     expect(getElapsedDays(from, to)).toBe(2);
+  });
+
+  it("formats elapsed-day labels for 0, 1 and N days", () => {
+    expect(formatElapsedDays(0)).toBe("วันนี้");
+    expect(formatElapsedDays(1)).toBe("1 วันที่แล้ว");
+    expect(formatElapsedDays(5)).toBe("5 วันที่แล้ว");
+  });
+
+  it("returns fallback elapsed-day label when value is missing", () => {
+    expect(formatElapsedDays(null)).toBe("ไม่พบประวัติ");
+  });
+
+  it("builds activity date summary with date first", () => {
+    const summary = formatActivityDateSummary(
+      new Date("2026-03-11T06:00:00+07:00"),
+      new Date("2026-03-13T07:00:00+07:00"),
+    );
+
+    expect(summary.dateLabel).toBe("11/03/2026");
+    expect(summary.daysSinceLabel).toBe("2 วันที่แล้ว");
+    expect(summary.activityDateSummary).toBe("11/03/2026 • 2 วันที่แล้ว");
+  });
+
+  it("builds safe activity date summary for missing date", () => {
+    const summary = formatActivityDateSummary(null, new Date("2026-03-13T07:00:00+07:00"));
+
+    expect(summary.dateLabel).toBe("ไม่มีข้อมูล");
+    expect(summary.daysSinceLabel).toBe("ไม่พบประวัติ");
+    expect(summary.activityDateSummary).toBe("ไม่มีข้อมูล • ไม่พบประวัติ");
   });
 
   it("maps watering activities to warning after 2 days", () => {
