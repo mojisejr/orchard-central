@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   LiveLogTable,
+  formatAbsoluteDateTime,
+  formatElapsedDaysForLog,
   formatRelativeTime,
   resolveLogSignal,
   resolveNextActionNotice,
@@ -23,6 +25,15 @@ describe("live log feed formatting", () => {
     expect(formatRelativeTime(new Date("2026-03-14T11:30:00.000Z"), now)).toBe("30 นาทีที่แล้ว");
     expect(formatRelativeTime(new Date("2026-03-14T09:00:00.000Z"), now)).toBe("3 ชั่วโมงที่แล้ว");
     expect(formatRelativeTime(new Date("2026-03-12T12:00:00.000Z"), now)).toBe("2 วันที่แล้ว");
+  });
+
+  it("formats absolute date-time and elapsed-day metadata", () => {
+    const createdAt = new Date("2026-03-14T10:00:00+07:00");
+    const now = new Date("2026-03-16T10:00:00+07:00");
+
+    expect(formatAbsoluteDateTime(createdAt)).toMatch(/\d{2}\/\d{2}\/\d{4} \d{2}:\d{2} น\./);
+    expect(formatElapsedDaysForLog(createdAt, now)).toBe("2 วันที่แล้ว");
+    expect(formatAbsoluteDateTime(null)).toBe("-");
   });
 
   it("returns status signal from recency windows", () => {
@@ -67,6 +78,8 @@ describe("live log feed formatting", () => {
 
     expect(screen.getByText("สวนบ้าน")).toBeInTheDocument();
     expect(screen.getByText("มี Next Action")).toBeInTheDocument();
+    expect(screen.getByText(/\d{2}\/\d{2}\/\d{4} \d{2}:\d{2} น\./)).toBeInTheDocument();
+    expect(screen.getByText(/วันที่แล้ว|วันนี้/)).toBeInTheDocument();
   });
 
   it("opens detail modal from log item and supports Esc close", () => {

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { ActivityLogListItem } from "@/app/actions";
+import { formatDateDmy, formatElapsedDays, getElapsedDays } from "@/src/domain/dashboard-brief";
 
 type LiveLogTableProps = {
   recentLogs: ActivityLogListItem[];
@@ -107,6 +108,21 @@ export function resolveLogSignal(createdAt: Date | null | undefined, now = new D
     toneClassName: "bg-surface text-text-subtle border-border-subtle",
     dotClassName: "bg-text-subtle/50",
   };
+}
+
+export function formatAbsoluteDateTime(createdAt: Date | null | undefined) {
+  if (!createdAt) {
+    return "-";
+  }
+
+  const hours = String(createdAt.getHours()).padStart(2, "0");
+  const minutes = String(createdAt.getMinutes()).padStart(2, "0");
+
+  return `${formatDateDmy(createdAt)} ${hours}:${minutes} น.`;
+}
+
+export function formatElapsedDaysForLog(createdAt: Date | null | undefined, now = new Date()) {
+  return formatElapsedDays(getElapsedDays(createdAt ?? null, now));
 }
 
 function isPendingNextAction(value: unknown): value is { status: string } {
@@ -233,7 +249,8 @@ export function LiveLogTable({ recentLogs, plotName, title = "Live Log" }: LiveL
                         >
                           {signal.label}
                         </span>
-                        <p className="mt-1 text-xs text-text-subtle">{formatRelativeTime(log.createdAt)}</p>
+                        <p className="mt-1 text-xs text-text-subtle">{formatAbsoluteDateTime(log.createdAt)}</p>
+                        <p className="text-xs text-text-subtle">{formatElapsedDaysForLog(log.createdAt)}</p>
                       </div>
                     </div>
                   </button>
