@@ -1,41 +1,141 @@
-# Project Map: Orchard Central
+# Orchard Central Project Map
 
-## 🌳 Philosophy (The Soul)
-1.  **Unified Truth**: มนุษย์ (คุณนนท์) และ Agent (Oracle Ranger) ใช้ฐานข้อมูลเดียวกัน (`orchard_db`) ภาษาเดียวกัน 100%
-2.  **Practicality First**: เน้นข้อมูลที่ "ใช้ได้จริง" หน้างาน ไม่ใช่แค่กราฟสวย (เช่น Stoplight System 🚦)
-3.  **Nothing is Deleted**: ประวัติศาสตร์ดิจิทัลห้ามถูกลบ (Hard Delete) หากผิดพลาดให้ใช้การ **"Void"** แทน
-4.  **Forgiving & Robust**: ระบบต้องยืดหยุ่นพอที่จะรองรับความผิดพลาดหน้างานโดยไม่ทำลาย Data Integrity
+Last Updated: 2026-03-14
+Project Path: `/Users/non/dev/opilot/projects/orchard-central`
 
-## 📍 Key Landmarks (Architecture)
--   `app/`: Next.js 14 App Router (UI Shell & Pages)
--   `src/db/`: Drizzle ORM Schema & Migration Config (The Data Contract)
--   `drizzle.config.ts`: การตั้งค่าฐานข้อมูล Supabase Connection
--   `.env.example`: แม่แบบ Environment Variables (Safe Gate)
--   `public/`: Static assets (Icons, Images for Agricultural use)
+## 1. Philosophy
 
-## 🔄 Data Flow
--   **Input**: Human (Next.js Form / Formula Registry) / Agent (Oracle Ranger Script) -> **Supabase (Postgres)**
--   **Formula Engine**: Manage `spray_formulas` (Base 200L) -> Connect `activity_logs`
--   **Mapping**: Drizzle ORM จัดการ Type-safety และ Schema Sync
--   **Output**: Live Log Table + Speed Decision Cards (Quick Intelligence)
+`orchard-central` คือหน้า Operational Brain สำหรับงานสวนแบบรายวัน:
+- รวบข้อมูลกิจกรรม (`activity_logs`) + พยากรณ์อากาศ (weather tables)
+- แปลงเป็น dashboard/actionable view ให้ตัดสินใจเร็ว
+- เก็บเส้นแบ่งความรับผิดชอบชัดเจน: UI (`app/`, `src/components`) / Domain (`src/domain`) / Data Access (`src/db`, `app/actions.ts`, `src/server/*`)
 
-## 🩺 Spray Formula Engine (Detailed Plan)
-1.  **Formula Registry**: หน้าจัดการสูตรยา (Catalog) เพิ่ม/แก้ไขได้ง่าย
-2.  **Standard Base**: ล็อกฐานการคำนวณที่ **น้ำ 200 ลิตร** (คุณนนท์กรอกปริมาณยาต่อถังได้เลย)
-3.  **Smart Search**: ค้นหาจาก *ชื่อยา, การใช้งาน, ชื่อสูตร, หรือ Tag ปัญหา (เช่น #ไฟท็อป)*
-4.  **Versioning**: แก้ไขสูตรได้โดยไม่ทำลาย Data Integrity ของ Log เก่า
-5.  **Agent Logic**: บันทึก Log ในโครงสร้างที่ **Oracle Ranger** เข้าใจและนำไปวิเคราะห์ต่อได้ทันที
+หลักการสำคัญ:
+- Degrade gracefully เมื่อ DB ไม่พร้อม (ยังแสดง UI พร้อม notice)
+- รองรับ schema drift โดยเฉพาะ weather source (`weather_forecasts` และ `weather_forecast`)
+- Type-first และ test-backed (`vitest` unit + integration)
 
-## 🐲 Challenges & Dragons (Technical Debt/Risks)
-1.  **Context-Aware Sync**: ต้องมั่นใจว่า JSONB Metadata ที่ Agent เขียน มนุษย์สามารถอ่านและกรอกตามได้ (Schema Discovery)
-2.  **Formula Version Drift**: จัดการความสัมพันธ์ระหว่าง Log เก่ากับสูตรที่ถูกแก้ไขใหม่
-3.  **Search Performance**: การทำ Filter ข้ามหลายมิติ (Tags, Ingredients) ต้องทำได้เร็วบนมือถือ
-4.  **Mobile Usage**: ต้องรองรับการใช้งานกลางแจ้ง (High Contrast, Large Touch Targets) และสภาวะเน็ตไม่เสถียร
+## 2. Key Landmarks
 
-## 🚀 Recent Change Signals
--   [x] Initial Foundation (Next.js + Drizzle + UI Tokens)
--   [*] **Next Target**: **Spray Formula Engine** + Smart Dynamic Form & Live Log Table
--   [ ] **Patch (2026-03-03)**: บูรณาการระบบสูตรยา (Base 200L) เข้ากับ Phase 1 อย่างละเอียด
+- `app/page.tsx`
+	- Dashboard entrypoint
+	- โหลด plot cards และ weather notices
 
----
-*Updated by Non AI Oracle via /map skill on 2026-03-03 (Formula Engine Patch)*
+- `app/actions.ts`
+	- Server actions สำหรับเขียน/อ่าน activity logs และ next action workflow
+	- จุด write หลักฝั่ง UI -> DB
+
+- `src/server/dashboard-brief.ts`
+	- Aggregation layer สำหรับสรุป dashboard ต่อ plot
+	- รวม activity + weather เป็น payload เดียว
+
+- `src/server/weather/query-manager.ts`
+	- Weather query abstraction + normalization + fallback source priority
+	- แก้ปัญหา naming drift (`weather_forecasts` vs `weather_forecast`)
+
+- `src/db/schema.ts`
+	- Drizzle schema subset ของตารางหลักที่แอปนี้ใช้งานโดยตรง
+
+- `src/db/client.ts`
+	- DB client bootstrap (`DATABASE_URL` -> postgres -> drizzle)
+
+- `drizzle/0000_normal_betty_brant.sql`
+	- Local DDL snapshot ของตารางที่ app นี้ manage โดยตรง
+
+- `src/components/dashboard/*`
+	- Presentation layer สำหรับ weather/activity/alerts/evaporation
+
+- `tests/unit/*`, `tests/integration/*`
+	- Regression guard สำหรับ domain logic และ query manager
+
+## 3. Data Flow
+
+### 3.1 Runtime Flow (Dashboard)
+
+1. `app/page.tsx` เรียก `listPlotDashboardCards` ใน `src/server/dashboard-brief.ts`
+2. `dashboard-brief` ดึงข้อมูลจาก:
+	 - `activity_logs` (ผ่าน Drizzle)
+	 - weather manager (`src/server/weather/query-manager.ts`)
+3. `query-manager` query ตาม source priority:
+	 - `weather_forecasts` ก่อน
+	 - fallback ไป `weather_forecast`
+4. Normalize row fields -> ส่งเข้า component cards
+5. UI แสดงผล + notice ถ้าข้อมูลไม่มี/ไม่ตรง schema/DB ไม่พร้อม
+
+### 3.2 Write Flow (Activity / Next Action)
+
+1. UI form (`src/components/activity-logger-form.tsx`) ส่งไป `app/actions.ts`
+2. `app/actions.ts` validate + insert/update `activity_logs`
+3. next-action logic ใช้ `next_action` JSON (status/trigger date)
+4. Dashboard/alerts อ่านกลับจาก `activity_logs` เพื่อแสดง pending actions
+
+## 4. Database Schema
+
+### 4.1 App-Level Tables (Drizzle in orchard-central)
+
+- `activity_logs`
+- `fertilizer_recipes`
+- `spraying_recipes`
+- `recipe_applications`
+- `weather_forecast` (legacy/local alias)
+
+### 4.2 Canonical Orchard DB (Cross-Project SSOT)
+
+ไฟล์อ้างอิงหลักของ Orchard schema + field semantics:
+- `/Users/non/dev/opilot/ψ/memory/learnings/orchard/2026-03-14_orchard-database-ssot.md`
+
+ข้อกำหนดใช้งานร่วมที่ต้องยึด:
+- Plot ID ใช้ `underscore` (`suan_ban`)
+- Location ID ใช้ `hyphen` (`suan-ban`)
+- Weather canonical table คือ `weather_forecasts`
+- Activity canonical types: `watering|spraying|fertilizing|pruning|monitoring|other`
+
+### 4.3 ER Snapshot (Conceptual)
+
+```mermaid
+erDiagram
+	PLOT_PROFILES ||--o{ ACTIVITY_LOGS : "plot_name/slug"
+	PLOT_PROFILES ||--o{ WEATHER_FORECASTS : "location mapping"
+	FERTILIZER_RECIPES ||--o{ RECIPE_APPLICATIONS : "recipe_id"
+	SPRAYING_RECIPES ||--o{ RECIPE_APPLICATIONS : "recipe_id"
+	CASE_STUDIES ||--o{ CASE_FOLLOWUPS : "case_id"
+	CASE_STUDIES ||--o{ CASE_SOLUTIONS : "case_ref"
+```
+
+หมายเหตุ:
+- `case_*` และ `agent_*` tables อยู่ใน ecosystem เดียวกัน แต่ไม่ได้ถูก query โดยตรงจาก `orchard-central` ณ ปัจจุบัน
+
+## 5. Current Territory (What Is True Now)
+
+- `project_map.md` เดิมเสียรูปเป็น `%s` และถูกรีเฟรชใหม่แล้ว
+- `orchard-central` ใช้ Drizzle + Postgres โดยตรง (`DATABASE_URL`)
+- Weather layer ถูกออกแบบให้ทน schema drift ผ่าน query manager
+- README ยังเป็น Next.js template (ยังไม่สะท้อน architecture จริง)
+
+## 6. Challenges (Known Dragons)
+
+- Weather schema drift:
+	- มีทั้ง `weather_forecasts` และ `weather_forecast` ในระบบ
+	- field names อาจหลากหลาย ต้องผ่าน normalization เสมอ
+
+- `next_action` JSON contract:
+	- ต้องรักษา key naming ให้สอดคล้องกับระบบที่อ่าน pending action
+
+- Source-of-truth split risk:
+	- Local drizzle schema เป็น subset, ไม่ใช่ canonical orchard schema ทั้งหมด
+	- ทุกการเปลี่ยน DB สำคัญต้อง sync กับ SSOT learning file
+
+## 7. Operation Checklist (/map-ready)
+
+ก่อนเริ่มงาน feature/fix ใน `orchard-central`:
+- อ่านไฟล์นี้ (`project_map.md`)
+- ตรวจ DB contract ที่:
+	- `/Users/non/dev/opilot/ψ/memory/learnings/orchard/2026-03-14_orchard-database-ssot.md`
+- เช็ก drift อย่างน้อยใน:
+	- `src/db/schema.ts`
+	- `src/server/weather/query-manager.ts`
+	- `drizzle/0000_normal_betty_brant.sql`
+
+หลังจบงานที่กระทบสถาปัตยกรรม/สคีมา:
+- อัปเดต `project_map.md`
+- อัปเดต SSOT learning file ถ้า field semantics เปลี่ยน

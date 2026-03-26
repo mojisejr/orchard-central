@@ -6,6 +6,7 @@ import {
   fertilizerRecipes,
   recipeApplications,
   sprayingRecipes,
+  weatherForecasts,
 } from "@/src/db/schema";
 
 describe("schema alignment", () => {
@@ -14,5 +15,6 @@ describe("schema alignment", () => {
     expect(getTableName(fertilizerRecipes)).toBe("fertilizer_recipes");
     expect(getTableName(sprayingRecipes)).toBe("spraying_recipes");
     expect(getTableName(recipeApplications)).toBe("recipe_applications");
+    expect(getTableName(weatherForecasts)).toBe("weather_forecast");
   });
 });
